@@ -23,6 +23,13 @@ void styleHeaderLabel(juce::Label& l)
     l.setColour(juce::Label::textColourId, juce::Colour(0xFFBFD4FF).withAlpha(0.8f));
     l.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
 }
+
+void styleSmallLabel(juce::Label& l)
+{
+    l.setJustificationType(juce::Justification::centredLeft);
+    l.setColour(juce::Label::textColourId, juce::Colour(0xFFBFD4FF).withAlpha(0.75f));
+    l.setFont(juce::Font(juce::FontOptions(11.0f)));
+}
 } // namespace
 
 SceneView::SceneView(KineticFluxAudioProcessor& p)
@@ -364,7 +371,7 @@ KineticFluxAudioProcessorEditor::KineticFluxAudioProcessorEditor(KineticFluxAudi
     , audioProcessor(p)
     , sceneView(p)
 {
-    setSize(980, 700);
+    setSize(980, 1120);
 
     for (auto* s : { &gravityX, &gravityY, &gravityZ, &restitution, &friction, &ballCount, &tempoScale, &baseFreq, &resonance, &cutoffMin, &cutoffMax, &droneLevel, &impactLevel, &proximityMax, &impactCooldown })
         styleKnob(*s);
@@ -449,6 +456,99 @@ KineticFluxAudioProcessorEditor::KineticFluxAudioProcessorEditor(KineticFluxAudi
     driverModeAttach = std::make_unique<ComboBoxAttachment>(audioProcessor.apvts, "driverMode", driverMode);
     selectedBallAttach = std::make_unique<ComboBoxAttachment>(audioProcessor.apvts, "selectedBall", selectedBall);
     driverMode.onChange();
+
+    midiGroup.setText("MIDI Notes");
+    addAndMakeVisible(midiGroup);
+
+    for (int i = 0; i < static_cast<int>(PhysicsEngine::maxBalls); ++i)
+    {
+        const auto idx = static_cast<std::size_t>(i);
+
+        midiNoteLabels[idx].setText("Ball " + juce::String(i + 1), juce::dontSendNotification);
+        styleSmallLabel(midiNoteLabels[idx]);
+        addAndMakeVisible(midiNoteLabels[idx]);
+
+        styleBar(midiNote[idx]);
+        midiNote[idx].setNumDecimalPlacesToDisplay(0);
+        addAndMakeVisible(midiNote[idx]);
+
+        midiNoteAttach[idx] = std::make_unique<SliderAttachment>(audioProcessor.apvts, "midiNoteBall" + juce::String(i + 1), midiNote[idx]);
+    }
+
+    quantizeGroup.setText("Quantize");
+    addAndMakeVisible(quantizeGroup);
+
+    quantizeEnable.setButtonText("Enable");
+    addAndMakeVisible(quantizeEnable);
+    quantizeEnableAttach = std::make_unique<ButtonAttachment>(audioProcessor.apvts, "quantizeEnabled", quantizeEnable);
+
+    quantizeGridLabel.setText("Grid", juce::dontSendNotification);
+    styleSmallLabel(quantizeGridLabel);
+    addAndMakeVisible(quantizeGridLabel);
+
+    quantizeGrid.addItemList(juce::StringArray { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" }, 1);
+    addAndMakeVisible(quantizeGrid);
+    quantizeGridAttach = std::make_unique<ComboBoxAttachment>(audioProcessor.apvts, "quantizeGrid", quantizeGrid);
+
+    quantizeModeLabel.setText("Mode", juce::dontSendNotification);
+    styleSmallLabel(quantizeModeLabel);
+    addAndMakeVisible(quantizeModeLabel);
+
+    quantizeMode.addItemList(juce::StringArray { "Forward", "Nearest" }, 1);
+    addAndMakeVisible(quantizeMode);
+    quantizeModeAttach = std::make_unique<ComboBoxAttachment>(audioProcessor.apvts, "quantizeMode", quantizeMode);
+
+    quantizeBpmLabel.setText("BPM", juce::dontSendNotification);
+    styleSmallLabel(quantizeBpmLabel);
+    addAndMakeVisible(quantizeBpmLabel);
+
+    styleBar(quantizeBpm);
+    quantizeBpm.setNumDecimalPlacesToDisplay(1);
+    addAndMakeVisible(quantizeBpm);
+    quantizeBpmAttach = std::make_unique<SliderAttachment>(audioProcessor.apvts, "quantizeBpm", quantizeBpm);
+
+    auto updateQuantizeEnabled = [this]
+    {
+        const bool enabled = quantizeEnable.getToggleState();
+        quantizeGrid.setEnabled(enabled);
+        quantizeGridLabel.setEnabled(enabled);
+        quantizeMode.setEnabled(enabled);
+        quantizeModeLabel.setEnabled(enabled);
+        quantizeBpm.setEnabled(enabled);
+        quantizeBpmLabel.setEnabled(enabled);
+    };
+
+    quantizeEnable.onClick = updateQuantizeEnabled;
+    updateQuantizeEnabled();
+
+    midiCcGroup.setText("MIDI CC (Per Ball)");
+    addAndMakeVisible(midiCcGroup);
+
+    midiCcEnable.setButtonText("Enable");
+    addAndMakeVisible(midiCcEnable);
+    midiCcEnableAttach = std::make_unique<ButtonAttachment>(audioProcessor.apvts, "midiCcEnabled", midiCcEnable);
+
+    midiCcChannelLabel.setText("Ch", juce::dontSendNotification);
+    styleSmallLabel(midiCcChannelLabel);
+    addAndMakeVisible(midiCcChannelLabel);
+
+    styleBar(midiCcChannel);
+    midiCcChannel.setNumDecimalPlacesToDisplay(0);
+    addAndMakeVisible(midiCcChannel);
+    midiCcChannelAttach = std::make_unique<SliderAttachment>(audioProcessor.apvts, "midiChannel", midiCcChannel);
+
+    midiCcBaseLabel.setText("CC Base", juce::dontSendNotification);
+    styleSmallLabel(midiCcBaseLabel);
+    addAndMakeVisible(midiCcBaseLabel);
+
+    styleBar(midiCcBase);
+    midiCcBase.setNumDecimalPlacesToDisplay(0);
+    addAndMakeVisible(midiCcBase);
+    midiCcBaseAttach = std::make_unique<SliderAttachment>(audioProcessor.apvts, "midiCcBase", midiCcBase);
+
+    midiCcMappingLabel.setText("CC base + (Ball-1)*6 + 0..5: X, Y, Z, Speed, Prox, Impact", juce::dontSendNotification);
+    styleSmallLabel(midiCcMappingLabel);
+    addAndMakeVisible(midiCcMappingLabel);
 
     modGroup.setText("Mod Matrix");
     addAndMakeVisible(modGroup);
@@ -558,6 +658,78 @@ void KineticFluxAudioProcessorEditor::resized()
     auto shapeArea = shapeRow.reduced(6, 8);
     containerShapeLabel.setBounds(shapeArea.removeFromTop(18));
     containerShape.setBounds(shapeArea.removeFromTop(28));
+
+    right.removeFromTop(8);
+
+    auto midiArea = right.removeFromTop(120);
+    midiGroup.setBounds(midiArea);
+
+    auto midi = midiArea.reduced(14, 18);
+
+    auto layoutMidiRow = [&](juce::Rectangle<int> rowArea, int firstIndex)
+    {
+        const int colWidth = rowArea.getWidth() / 4;
+
+        for (int c = 0; c < 4; ++c)
+        {
+            const int idx = firstIndex + c;
+            auto cell = rowArea.removeFromLeft(c < 3 ? colWidth : rowArea.getWidth()).reduced(4, 0);
+
+            midiNoteLabels[static_cast<std::size_t>(idx)].setBounds(cell.removeFromTop(14));
+            midiNote[static_cast<std::size_t>(idx)].setBounds(cell);
+        }
+    };
+
+    layoutMidiRow(midi.removeFromTop(38), 0);
+    midi.removeFromTop(8);
+    layoutMidiRow(midi.removeFromTop(38), 4);
+
+    right.removeFromTop(8);
+
+    auto quantArea = right.removeFromTop(100);
+    quantizeGroup.setBounds(quantArea);
+
+    auto quant = quantArea.reduced(14, 18);
+
+    auto quantRow1 = quant.removeFromTop(22);
+    quantizeEnable.setBounds(quantRow1.removeFromLeft(110));
+
+    auto quantGridArea = quantRow1.removeFromLeft(quantRow1.getWidth() / 2);
+    quantizeGridLabel.setBounds(quantGridArea.removeFromLeft(80));
+    quantizeGrid.setBounds(quantGridArea);
+
+    auto quantModeArea = quantRow1;
+    quantizeModeLabel.setBounds(quantModeArea.removeFromLeft(80));
+    quantizeMode.setBounds(quantModeArea);
+
+    quant.removeFromTop(6);
+
+    auto quantRow2 = quant.removeFromTop(22);
+    quantizeBpmLabel.setBounds(quantRow2.removeFromLeft(80));
+    quantizeBpm.setBounds(quantRow2);
+
+    right.removeFromTop(8);
+
+    auto ccArea = right.removeFromTop(110);
+    midiCcGroup.setBounds(ccArea);
+
+    auto cc = ccArea.reduced(14, 18);
+
+    auto ccRow1 = cc.removeFromTop(22);
+    midiCcEnable.setBounds(ccRow1.removeFromLeft(110));
+    midiCcMappingLabel.setBounds(ccRow1);
+
+    cc.removeFromTop(6);
+
+    auto ccRow2 = cc.removeFromTop(22);
+    midiCcChannelLabel.setBounds(ccRow2.removeFromLeft(80));
+    midiCcChannel.setBounds(ccRow2);
+
+    cc.removeFromTop(6);
+
+    auto ccRow3 = cc.removeFromTop(22);
+    midiCcBaseLabel.setBounds(ccRow3.removeFromLeft(80));
+    midiCcBase.setBounds(ccRow3);
 
     right.removeFromTop(8);
 

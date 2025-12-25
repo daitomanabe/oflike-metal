@@ -201,6 +201,27 @@ private:
     std::unique_ptr<VirtualMidiOutputThread> virtualMidiOutputThread;
 
     double lastBlockStartMs = 0.0;
+
+    static constexpr int midiCcPerBall = 6;
+    static constexpr int midiCcValueCount = static_cast<int>(PhysicsEngine::maxBalls) * midiCcPerBall;
+
+    std::array<int, midiCcValueCount> lastMidiCcValues {};
+    int lastMidiCcBase = -1;
+    int lastMidiChannel = -1;
+    bool lastMidiCcEnabled = false;
+
+    struct ScheduledShortMidi
+    {
+        std::int64_t sampleTime = 0;
+        std::array<juce::uint8, 3> data {};
+        juce::uint8 size = 0;
+    };
+
+    static constexpr int scheduledMidiCapacity = 8192;
+    std::array<ScheduledShortMidi, scheduledMidiCapacity> scheduledMidiHeap {};
+    int scheduledMidiHeapSize = 0;
+
+    std::int64_t processedSamplesFallback = 0;
    #endif
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(KineticFluxAudioProcessor)

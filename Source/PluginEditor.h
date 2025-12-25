@@ -59,8 +59,30 @@ private:
     juce::Slider proximityMax;
     juce::Slider impactCooldown;
 
+    juce::GroupComponent midiGroup;
+    std::array<juce::Label, PhysicsEngine::maxBalls> midiNoteLabels;
+    std::array<juce::Slider, PhysicsEngine::maxBalls> midiNote;
+
+    juce::GroupComponent quantizeGroup;
+    juce::ToggleButton quantizeEnable;
+    juce::Label quantizeGridLabel;
+    juce::ComboBox quantizeGrid;
+    juce::Label quantizeModeLabel;
+    juce::ComboBox quantizeMode;
+    juce::Label quantizeBpmLabel;
+    juce::Slider quantizeBpm;
+
+    juce::GroupComponent midiCcGroup;
+    juce::ToggleButton midiCcEnable;
+    juce::Label midiCcChannelLabel;
+    juce::Slider midiCcChannel;
+    juce::Label midiCcBaseLabel;
+    juce::Slider midiCcBase;
+    juce::Label midiCcMappingLabel;
+
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ComboBoxAttachment = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
+    using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
     std::unique_ptr<SliderAttachment> gravityXAttach;
     std::unique_ptr<SliderAttachment> gravityYAttach;
     std::unique_ptr<SliderAttachment> gravityZAttach;
@@ -81,6 +103,15 @@ private:
     std::unique_ptr<SliderAttachment> impactLevelAttach;
     std::unique_ptr<SliderAttachment> proximityMaxAttach;
     std::unique_ptr<SliderAttachment> impactCooldownAttach;
+
+    std::array<std::unique_ptr<SliderAttachment>, PhysicsEngine::maxBalls> midiNoteAttach;
+    std::unique_ptr<ButtonAttachment> quantizeEnableAttach;
+    std::unique_ptr<ComboBoxAttachment> quantizeGridAttach;
+    std::unique_ptr<ComboBoxAttachment> quantizeModeAttach;
+    std::unique_ptr<SliderAttachment> quantizeBpmAttach;
+    std::unique_ptr<ButtonAttachment> midiCcEnableAttach;
+    std::unique_ptr<SliderAttachment> midiCcChannelAttach;
+    std::unique_ptr<SliderAttachment> midiCcBaseAttach;
 
     juce::GroupComponent modGroup;
     juce::Label modHeaderRoute;

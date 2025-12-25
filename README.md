@@ -52,7 +52,14 @@ The **Standalone** app can be used as a physics-driven controller that outputs *
   - `37` = Snare
   - `38` = HiHat
   - `39` = Close Hat
-- Mapping: on container impacts, `Ball 1..4` outputs `36..39` respectively (extra balls wrap by modulo 4).
+- Mapping: on container impacts, each ball outputs its configured note (`MIDI Note Ball 1..8`), defaulting to `36..43` (`Ball 1..4` = `36..39`).
+- Quantize (drum notes):
+  - `Quantize Enabled`, `Quantize Grid`, `Quantize Mode`
+  - `Quantize BPM` (used when host BPM is unavailable, e.g. Standalone)
+- MIDI CC (per ball, optional):
+  - Enable with `MIDI CC Enabled`
+  - Channel via `MIDI Channel`
+  - `MIDI CC Base` maps `base + (ballIndex*6) + 0..5` to `PosX, PosY, PosZ, Speed, Proximity, Impact` (Ball 1 starts at `base`)
 
 ### OSC output
 - UDP to `127.0.0.1:9000`

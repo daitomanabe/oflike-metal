@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 #if JucePlugin_Build_Standalone
  #include <juce_osc/juce_osc.h>
@@ -162,32 +163,80 @@ public:
 
     void run() override
     {
-        while (!threadShouldExit())
+        auto cmp = [](const Item& a, const Item& b)
         {
-            event.wait(10);
+            return a.timeMs > b.timeMs; // min-heap by timeMs
+        };
 
+        std::vector<Item> heap;
+        heap.reserve(queueSize);
+
+        auto drainFifo = [&]
+        {
             for (;;)
             {
                 int start1 = 0, size1 = 0, start2 = 0, size2 = 0;
-                fifo.prepareToRead(1, start1, size1, start2, size2);
-                if (size1 <= 0)
+                fifo.prepareToRead(queueSize, start1, size1, start2, size2);
+
+                const int total = size1 + size2;
+                if (total <= 0)
                     break;
 
-                const auto item = queue[static_cast<std::size_t>(start1)];
-                fifo.finishedRead(1);
+                for (int i = 0; i < size1; ++i)
+                {
+                    heap.push_back(queue[static_cast<std::size_t>(start1 + i)]);
+                    std::push_heap(heap.begin(), heap.end(), cmp);
+                }
 
-                const double now = juce::Time::getMillisecondCounterHiRes();
-                const double waitMs = item.timeMs - now;
+                for (int i = 0; i < size2; ++i)
+                {
+                    heap.push_back(queue[static_cast<std::size_t>(start2 + i)]);
+                    std::push_heap(heap.begin(), heap.end(), cmp);
+                }
 
-                if (waitMs > 2.0)
-                    wait(static_cast<int>(waitMs - 1.0));
-
-                while (!threadShouldExit() && juce::Time::getMillisecondCounterHiRes() < item.timeMs)
-                    juce::Thread::yield();
-
-                const juce::MidiMessage m(item.data.data(), static_cast<int>(item.size));
-                midiOut.sendMessageNow(m);
+                fifo.finishedRead(total);
             }
+        };
+
+        while (!threadShouldExit())
+        {
+            drainFifo();
+
+            if (heap.empty())
+            {
+                event.wait(10);
+                continue;
+            }
+
+            const double nextTime = heap.front().timeMs;
+            const double now = juce::Time::getMillisecondCounterHiRes();
+            const double waitMs = nextTime - now;
+
+            if (waitMs > 2.0)
+            {
+                event.wait(static_cast<int>(waitMs - 1.0));
+                continue;
+            }
+
+            while (!threadShouldExit() && juce::Time::getMillisecondCounterHiRes() < nextTime)
+            {
+                if (event.wait(0))
+                    break;
+                juce::Thread::yield();
+            }
+
+            if (threadShouldExit())
+                break;
+
+            if (juce::Time::getMillisecondCounterHiRes() < nextTime)
+                continue;
+
+            std::pop_heap(heap.begin(), heap.end(), cmp);
+            const auto item = heap.back();
+            heap.pop_back();
+
+            const juce::MidiMessage m(item.data.data(), static_cast<int>(item.size));
+            midiOut.sendMessageNow(m);
         }
     }
 
@@ -357,6 +406,16 @@ void KineticFluxAudioProcessor::prepareToPlay(double sampleRate, int)
     impactVelocity = 0.0f;
 
     oscPhase = 0.0f;
+
+#if JucePlugin_Build_Standalone
+    lastMidiCcValues.fill(-1);
+    lastMidiCcBase = -1;
+    lastMidiChannel = -1;
+    lastMidiCcEnabled = false;
+
+    scheduledMidiHeapSize = 0;
+    processedSamplesFallback = 0;
+#endif
 }
 
 void KineticFluxAudioProcessor::releaseResources()
@@ -384,6 +443,66 @@ void KineticFluxAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
 #if JucePlugin_Build_Standalone
     const double blockStartMs = juce::Time::getMillisecondCounterHiRes();
     lastBlockStartMs = blockStartMs;
+
+    auto sendVirtualMidi = [&](const juce::MidiMessage& m, int sampleOffset)
+    {
+        if (virtualMidiOutputThread == nullptr)
+            return;
+
+        const double t = blockStartMs + (static_cast<double>(sampleOffset) * 1000.0 / currentSampleRate);
+        virtualMidiOutputThread->enqueueShortMessage(m, t);
+    };
+
+    std::int64_t blockStartSample = processedSamplesFallback;
+    double hostBpm = 0.0;
+
+    if (auto* playHead = getPlayHead())
+    {
+        juce::AudioPlayHead::CurrentPositionInfo pos;
+        if (playHead->getCurrentPosition(pos))
+        {
+            if (pos.timeInSamples >= 0)
+                blockStartSample = pos.timeInSamples;
+            if (pos.bpm > 0.0)
+                hostBpm = pos.bpm;
+        }
+    }
+
+    const std::int64_t blockEndSample = blockStartSample + numSamples;
+
+    auto scheduledLess = [](const ScheduledShortMidi& a, const ScheduledShortMidi& b)
+    {
+        return a.sampleTime > b.sampleTime; // min-heap by sampleTime
+    };
+
+    auto popScheduled = [&]() -> ScheduledShortMidi
+    {
+        std::pop_heap(scheduledMidiHeap.begin(), scheduledMidiHeap.begin() + scheduledMidiHeapSize, scheduledLess);
+        const auto item = scheduledMidiHeap[static_cast<std::size_t>(scheduledMidiHeapSize - 1)];
+        --scheduledMidiHeapSize;
+        return item;
+    };
+
+    while (scheduledMidiHeapSize > 0)
+    {
+        const auto& top = scheduledMidiHeap[0];
+
+        if (top.sampleTime < blockStartSample)
+        {
+            (void) popScheduled();
+            continue;
+        }
+
+        if (top.sampleTime >= blockEndSample)
+            break;
+
+        const auto item = popScheduled();
+        const int offset = static_cast<int>(item.sampleTime - blockStartSample);
+
+        const juce::MidiMessage msg(item.data.data(), static_cast<int>(item.size));
+        midiMessages.addEvent(msg, offset);
+        sendVirtualMidi(msg, offset);
+    }
 #endif
 
     // Scene params (safe to read atomically on audio thread).
@@ -459,18 +578,98 @@ void KineticFluxAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
         filter.setResonance(resonance);
 
 #if JucePlugin_Build_Standalone
-    constexpr int midiChannel = 1;
-    constexpr int drumBaseNote = 36; // Kick=36, Snare=37, Hat=38, CloseHat=39
     constexpr float midiNoteLengthMs = 60.0f;
     const int noteLengthSamples = std::max(1, static_cast<int>(std::round((midiNoteLengthMs / 1000.0f) * static_cast<float>(currentSampleRate))));
 
-    auto sendVirtualMidi = [&](const juce::MidiMessage& m, int sampleOffset)
+    const int midiChannel = juce::jlimit(1, 16, static_cast<int>(apvts.getRawParameterValue("midiChannel")->load()));
+    const std::array<int, PhysicsEngine::maxBalls> midiNotes {
+        static_cast<int>(apvts.getRawParameterValue("midiNoteBall1")->load()),
+        static_cast<int>(apvts.getRawParameterValue("midiNoteBall2")->load()),
+        static_cast<int>(apvts.getRawParameterValue("midiNoteBall3")->load()),
+        static_cast<int>(apvts.getRawParameterValue("midiNoteBall4")->load()),
+        static_cast<int>(apvts.getRawParameterValue("midiNoteBall5")->load()),
+        static_cast<int>(apvts.getRawParameterValue("midiNoteBall6")->load()),
+        static_cast<int>(apvts.getRawParameterValue("midiNoteBall7")->load()),
+        static_cast<int>(apvts.getRawParameterValue("midiNoteBall8")->load()),
+    };
+
+    const bool midiCcEnabled = apvts.getRawParameterValue("midiCcEnabled")->load() >= 0.5f;
+    const int midiCcBase = juce::jlimit(0, 80, static_cast<int>(apvts.getRawParameterValue("midiCcBase")->load()));
+
+    const float speedRefParam = apvts.getRawParameterValue("speedRef")->load();
+    const float angularVelRefParam = apvts.getRawParameterValue("angularVelRef")->load();
+    const float proximityMaxMetersParam = apvts.getRawParameterValue("proximityMax")->load();
+
+    const bool quantizeEnabled = apvts.getRawParameterValue("quantizeEnabled")->load() >= 0.5f;
+    const int quantizeGridIndex = static_cast<int>(apvts.getRawParameterValue("quantizeGrid")->load());
+    const int quantizeModeIndex = static_cast<int>(apvts.getRawParameterValue("quantizeMode")->load());
+
+    double quantizeBpm = static_cast<double>(apvts.getRawParameterValue("quantizeBpm")->load());
+    if (hostBpm > 0.0)
+        quantizeBpm = hostBpm;
+
+    int stepsPerBeat = 4;
+    switch (quantizeGridIndex)
     {
-        if (virtualMidiOutputThread == nullptr)
+        case 0: stepsPerBeat = 1; break; // 1/4
+        case 1: stepsPerBeat = 2; break; // 1/8
+        case 2: stepsPerBeat = 3; break; // 1/8T
+        case 3: stepsPerBeat = 4; break; // 1/16
+        case 4: stepsPerBeat = 6; break; // 1/16T
+        case 5: stepsPerBeat = 8; break; // 1/32
+        default: break;
+    }
+
+    const double safeBpm = std::max(1.0, quantizeBpm);
+    const double samplesPerBeat = (60.0 / safeBpm) * currentSampleRate;
+    const double gridSamples = std::max(1.0, samplesPerBeat / static_cast<double>(stepsPerBeat));
+
+    auto quantizeSampleTime = [&](std::int64_t sampleTime) -> std::int64_t
+    {
+        if (!quantizeEnabled)
+            return sampleTime;
+
+        const double x = static_cast<double>(sampleTime) / gridSamples;
+        const double k = (quantizeModeIndex == 0) ? std::ceil(x - 1.0e-12) : std::floor(x + 0.5);
+
+        const auto q = static_cast<std::int64_t>(std::llround(k * gridSamples));
+        return std::max(sampleTime, q);
+    };
+
+    auto pushScheduled = [&](const juce::MidiMessage& m, std::int64_t sampleTime)
+    {
+        const int sz = m.getRawDataSize();
+        if (sz <= 0 || sz > 3)
             return;
 
-        const double t = blockStartMs + (static_cast<double>(sampleOffset) * 1000.0 / currentSampleRate);
-        virtualMidiOutputThread->enqueueShortMessage(m, t);
+        if (scheduledMidiHeapSize >= scheduledMidiCapacity)
+            return;
+
+        ScheduledShortMidi item;
+        item.sampleTime = sampleTime;
+        item.size = static_cast<juce::uint8>(sz);
+
+        const auto* data = m.getRawData();
+        for (int i = 0; i < sz; ++i)
+            item.data[static_cast<std::size_t>(i)] = static_cast<juce::uint8>(data[i]);
+
+        scheduledMidiHeap[static_cast<std::size_t>(scheduledMidiHeapSize)] = item;
+        ++scheduledMidiHeapSize;
+        std::push_heap(scheduledMidiHeap.begin(), scheduledMidiHeap.begin() + scheduledMidiHeapSize, scheduledLess);
+    };
+
+    auto scheduleMidiAtSample = [&](const juce::MidiMessage& m, std::int64_t sampleTime)
+    {
+        const auto offset = sampleTime - blockStartSample;
+        if (offset >= 0 && offset < static_cast<std::int64_t>(numSamples))
+        {
+            const int sampleOffset = static_cast<int>(offset);
+            midiMessages.addEvent(m, sampleOffset);
+            sendVirtualMidi(m, sampleOffset);
+            return;
+        }
+
+        pushScheduled(m, sampleTime);
     };
 #endif
 
@@ -488,13 +687,16 @@ void KineticFluxAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
                 impactsThisStep[i] = pendingImpacts[i];
 #endif
 
-            triggerPendingImpacts();
+            const float impactNormThisStep = triggerPendingImpacts();
+            juce::ignoreUnused(impactNormThisStep);
 
 #if JucePlugin_Build_Standalone
             // Physics boundary is at sampleIndex: emit drum hits based on Impact events.
-            // Mapping (starting at 36): ball 1..4 -> kick/snare/hat/close-hat.
+            // Mapping: on container impacts, each ball outputs its configured MIDI note (defaults: Ball 1..8 = 36..43).
             if (impactCountThisStep > 0)
             {
+                const std::int64_t boundarySampleTime = blockStartSample + static_cast<std::int64_t>(sampleIndex);
+
                 for (std::size_t i = 0; i < impactCountThisStep; ++i)
                 {
                     const auto& ev = impactsThisStep[i];
@@ -505,21 +707,95 @@ void KineticFluxAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
                     if (ball < 0)
                         continue;
 
-                    const int lane = ball % 4;
-                    const int note = juce::jlimit(0, 127, drumBaseNote + lane);
+                    const int lane = juce::jlimit(0, static_cast<int>(PhysicsEngine::maxBalls) - 1, ball);
+                    const int note = juce::jlimit(0, 127, midiNotes[static_cast<std::size_t>(lane)]);
                     const int vel = juce::jlimit(1, 127, static_cast<int>(std::round(clamp01(ev.impulse / impactRef) * 127.0f)));
 
-                    const int offSample = std::min(sampleIndex + noteLengthSamples, numSamples - 1);
+                    const auto onTime = quantizeSampleTime(boundarySampleTime);
+                    const auto offTime = onTime + static_cast<std::int64_t>(noteLengthSamples);
 
                     const auto on = juce::MidiMessage::noteOn(midiChannel, note, static_cast<juce::uint8>(vel));
                     const auto off = juce::MidiMessage::noteOff(midiChannel, note);
 
-                    midiMessages.addEvent(on, sampleIndex);
-                    midiMessages.addEvent(off, offSample);
-
-                    sendVirtualMidi(on, sampleIndex);
-                    sendVirtualMidi(off, offSample);
+                    scheduleMidiAtSample(on, onTime);
+                    scheduleMidiAtSample(off, offTime);
                 }
+            }
+
+            if (midiCcEnabled)
+            {
+                if (!lastMidiCcEnabled || midiCcBase != lastMidiCcBase || midiChannel != lastMidiChannel)
+                {
+                    lastMidiCcValues.fill(-1);
+                    lastMidiCcEnabled = true;
+                    lastMidiCcBase = midiCcBase;
+                    lastMidiChannel = midiChannel;
+                }
+
+                std::array<float, PhysicsEngine::maxBalls> impactPerBall {};
+                if (impactCountThisStep > 0)
+                {
+                    for (std::size_t i = 0; i < impactCountThisStep; ++i)
+                    {
+                        const auto& ev = impactsThisStep[i];
+                        const float norm = clamp01(ev.impulse / impactRef);
+
+                        const int a = static_cast<int>(ev.ballA);
+                        if (a >= 0 && a < static_cast<int>(PhysicsEngine::maxBalls))
+                            impactPerBall[static_cast<std::size_t>(a)] = std::max(impactPerBall[static_cast<std::size_t>(a)], norm);
+
+                        const int b = static_cast<int>(ev.ballB);
+                        if (b >= 0 && b < static_cast<int>(PhysicsEngine::maxBalls))
+                            impactPerBall[static_cast<std::size_t>(b)] = std::max(impactPerBall[static_cast<std::size_t>(b)], norm);
+                    }
+                }
+
+                auto ccFromBipolar = [](float v)
+                {
+                    const float v01 = (juce::jlimit(-1.0f, 1.0f, v) + 1.0f) * 0.5f;
+                    return juce::jlimit(0, 127, static_cast<int>(std::round(v01 * 127.0f)));
+                };
+
+                auto ccFromUnipolar = [](float v)
+                {
+                    return juce::jlimit(0, 127, static_cast<int>(std::round(clamp01(v) * 127.0f)));
+                };
+
+                for (int ball = 0; ball < ballCount; ++ball)
+                {
+                    const auto flow = physics.getFlowForBallIndex(ball, speedRefParam, angularVelRefParam, proximityMaxMetersParam);
+
+                    const std::array<int, midiCcPerBall> ccValues {
+                        ccFromBipolar(flow.posX),
+                        ccFromBipolar(flow.posY),
+                        ccFromBipolar(flow.posZ),
+                        ccFromUnipolar(flow.speed),
+                        ccFromUnipolar(flow.proximity),
+                        ccFromUnipolar(impactPerBall[static_cast<std::size_t>(ball)]),
+                    };
+
+                    const int baseIndex = ball * midiCcPerBall;
+
+                    for (int i = 0; i < static_cast<int>(ccValues.size()); ++i)
+                    {
+                        const int idx = baseIndex + i;
+                        const int v = ccValues[static_cast<std::size_t>(i)];
+                        if (v == lastMidiCcValues[static_cast<std::size_t>(idx)])
+                            continue;
+
+                        const int ccNumber = midiCcBase + idx;
+                        const auto cc = juce::MidiMessage::controllerEvent(midiChannel, ccNumber, v);
+
+                        midiMessages.addEvent(cc, sampleIndex);
+                        sendVirtualMidi(cc, sampleIndex);
+
+                        lastMidiCcValues[static_cast<std::size_t>(idx)] = v;
+                    }
+                }
+            }
+            else
+            {
+                lastMidiCcEnabled = false;
             }
 #endif
 
@@ -627,6 +903,10 @@ void KineticFluxAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
         sampleIndex += segmentSamples;
         samplesUntilNextPhysicsStep -= static_cast<double>(segmentSamples);
     }
+
+#if JucePlugin_Build_Standalone
+    processedSamplesFallback = blockEndSample;
+#endif
 
     // Update UI snapshot from the latest known physics state (flowNext is "world now").
     uiPosX.store(flowNext.posX, std::memory_order_relaxed);
@@ -787,6 +1067,44 @@ juce::AudioProcessorValueTreeState::ParameterLayout KineticFluxAudioProcessor::c
 
     params.push_back(std::make_unique<juce::AudioParameterInt>(
         "ballCount", "Ball Count", 1, static_cast<int>(PhysicsEngine::maxBalls), 4));
+
+    for (int i = 0; i < static_cast<int>(PhysicsEngine::maxBalls); ++i)
+    {
+        params.push_back(std::make_unique<juce::AudioParameterInt>(
+            "midiNoteBall" + juce::String(i + 1),
+            "MIDI Note Ball " + juce::String(i + 1),
+            0,
+            127,
+            36 + i));
+    }
+
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        "midiCcEnabled", "MIDI CC Enabled", true));
+
+    params.push_back(std::make_unique<juce::AudioParameterInt>(
+        "midiChannel", "MIDI Channel", 1, 16, 1));
+
+    // CC mapping (per ball): base+(ballIndex*6 + 0..5) => PosX, PosY, PosZ, Speed, Proximity, Impact
+    params.push_back(std::make_unique<juce::AudioParameterInt>(
+        "midiCcBase", "MIDI CC Base", 0, 80, 20));
+
+    params.push_back(std::make_unique<juce::AudioParameterBool>(
+        "quantizeEnabled", "Quantize Enabled", true));
+
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(
+        "quantizeMode",
+        "Quantize Mode",
+        juce::StringArray { "Forward", "Nearest" },
+        0));
+
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(
+        "quantizeGrid",
+        "Quantize Grid",
+        juce::StringArray { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" },
+        3));
+
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "quantizeBpm", "Quantize BPM", juce::NormalisableRange<float>(20.0f, 300.0f, 0.1f), 120.0f));
 
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
         "driverMode",
