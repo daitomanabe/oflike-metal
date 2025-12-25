@@ -458,13 +458,13 @@ void KineticFluxAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
 
     if (auto* playHead = getPlayHead())
     {
-        juce::AudioPlayHead::CurrentPositionInfo pos;
-        if (playHead->getCurrentPosition(pos))
+        if (const auto pos = playHead->getPosition())
         {
-            if (pos.timeInSamples >= 0)
-                blockStartSample = pos.timeInSamples;
-            if (pos.bpm > 0.0)
-                hostBpm = pos.bpm;
+            if (const auto timeInSamples = pos->getTimeInSamples())
+                blockStartSample = *timeInSamples;
+
+            if (const auto bpm = pos->getBpm())
+                hostBpm = *bpm;
         }
     }
 
