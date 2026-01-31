@@ -26,6 +26,7 @@ struct Context::Impl {
     // Timing
     CFTimeInterval startTime = 0.0;
     CFTimeInterval lastFrameTime = 0.0;
+    float deltaTime = 0.0f;  // Time since last frame in seconds
     unsigned long long frameNum = 0;
     float targetFrameRate = 60.0f;
     float currentFrameRate = 0.0f;
@@ -228,6 +229,8 @@ unsigned long long Context::getFrameNum() const { return impl_->frameNum; }
 
 float Context::getFrameRate() const { return impl_->currentFrameRate; }
 
+float Context::getLastFrameTime() const { return impl_->deltaTime; }
+
 void Context::setFrameRate(float fps) {
     if (fps > 0.0f) {
         impl_->targetFrameRate = fps;
@@ -247,6 +250,9 @@ void Context::incrementFrame() {
     // Update FPS calculation
     CFTimeInterval currentTime = CACurrentMediaTime();
     CFTimeInterval elapsed = currentTime - impl_->fpsUpdateTime;
+
+    // Calculate delta time
+    impl_->deltaTime = static_cast<float>(currentTime - impl_->lastFrameTime);
 
     // Update FPS every 0.5 seconds
     if (elapsed >= 0.5) {

@@ -149,7 +149,10 @@ void EventDispatcher::dispatchDragEvent(int x, int y) {
     impl_->updateMousePosition(x, y);
 
     if (impl_->app) {
-        impl_->app->dragEvent(x, y);
+        // Create ofDragInfo with position (files list is empty for simple drag events)
+        ofDragInfo dragInfo;
+        dragInfo.position = oflike::ofVec2f(static_cast<float>(x), static_cast<float>(y));
+        impl_->app->dragEvent(dragInfo);
     }
 }
 

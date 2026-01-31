@@ -20,6 +20,10 @@ float ofGetFrameRate() {
     return ctx().getFrameRate();
 }
 
+float ofGetLastFrameTime() {
+    return ctx().getLastFrameTime();
+}
+
 void ofSetFrameRate(float targetRate) {
     ctx().setFrameRate(targetRate);
 }

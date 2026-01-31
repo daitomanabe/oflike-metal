@@ -21,6 +21,8 @@ targets:
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: com.example.test13
       INFOPLIST_FILE: resources/Info.plist
+      CONFIGURATION_BUILD_DIR: "$(PROJECT_DIR)/bin"
+      SYMROOT: "$(PROJECT_DIR)/bin"
       SWIFT_VERSION: "5.9"
       MTL_ENABLE_DEBUG_INFO: "NO"
       MTL_COMPILER_FLAGS: "-fmodules-cache-path=/tmp/oflike_metal_module_cache"

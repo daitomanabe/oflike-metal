@@ -77,6 +77,9 @@ public:
     /// Get current frame rate (FPS)
     float getFrameRate() const;
 
+    /// Get time elapsed since last frame (seconds)
+    float getLastFrameTime() const;
+
     /// Set target frame rate
     /// @param fps Target frames per second (default: 60)
     void setFrameRate(float fps);

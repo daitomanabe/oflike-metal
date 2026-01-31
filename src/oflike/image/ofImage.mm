@@ -648,4 +648,11 @@ void ofImage::clear() {
     }
 }
 
+void ofImage::allocate(int w, int h, ofImageType type) {
+    ensureImpl();
+    impl_->pixels.allocate(w, h, type);
+    impl_->pixelsDirty = true;
+    impl_->textureDirty = false;
+}
+
 } // namespace oflike

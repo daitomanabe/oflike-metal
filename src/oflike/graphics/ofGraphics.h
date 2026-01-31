@@ -2,6 +2,8 @@
 
 #include <cstdint>
 #include <cstddef>  // for size_t
+#include <string>
+#include "../types/ofColor.h"
 
 // Forward declarations
 namespace oflike {
@@ -56,6 +58,19 @@ enum {
 void ofSetColor(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255);
 
 /**
+ * Set the current drawing color from ofColor.
+ * @param color The color to set
+ */
+void ofSetColor(const oflike::ofColor& color);
+
+/**
+ * Set the current drawing color from ofColor with overridden alpha.
+ * @param color The color to set
+ * @param alpha Alpha component (0-255) that overrides color's alpha
+ */
+void ofSetColor(const oflike::ofColor& color, uint8_t alpha);
+
+/**
  * Set the current drawing color (0-255 range, grayscale).
  * @param gray Grayscale value (0-255)
  * @param a Alpha component (0-255), default: 255
@@ -94,6 +109,23 @@ void ofSetBackgroundColor(uint8_t gray, uint8_t a = 255);
 void ofSetBackgroundHexColor(uint32_t hex, uint8_t a = 255);
 
 // ============================================================================
+// Style Stack
+// ============================================================================
+
+/**
+ * Push the current graphics style onto the stack.
+ * Saves: color, fill mode, line width, and other style settings.
+ * Use ofPopStyle() to restore.
+ */
+void ofPushStyle();
+
+/**
+ * Pop the graphics style from the stack.
+ * Restores previously pushed style settings.
+ */
+void ofPopStyle();
+
+// ============================================================================
 // Background Clearing
 // ============================================================================
 
@@ -117,6 +149,12 @@ void ofBackground(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255);
  * @param a Alpha component (0-255), default: 255
  */
 void ofBackground(uint8_t gray, uint8_t a = 255);
+
+/**
+ * Clear the screen with specified ofColor.
+ * @param color The color to use for background
+ */
+void ofBackground(const oflike::ofColor& color);
 
 /**
  * Clear the screen with specified color from hex.
@@ -290,6 +328,12 @@ void ofPopMatrix();
 void ofTranslate(float x, float y, float z = 0.0f);
 
 /**
+ * Apply a translation to the current matrix using a vector.
+ * @param v Translation vector
+ */
+void ofTranslate(const oflike::ofVec3f& v);
+
+/**
  * Apply a rotation around an arbitrary axis.
  * @param angle Rotation angle in degrees
  * @param x X component of rotation axis
@@ -321,6 +365,24 @@ void ofRotateY(float angle);
  * @param angle Rotation angle in degrees
  */
 void ofRotateZ(float angle);
+
+/**
+ * Apply a rotation around the X axis (explicit degrees version).
+ * @param degrees Rotation angle in degrees
+ */
+inline void ofRotateXDeg(float degrees) { ofRotateX(degrees); }
+
+/**
+ * Apply a rotation around the Y axis (explicit degrees version).
+ * @param degrees Rotation angle in degrees
+ */
+inline void ofRotateYDeg(float degrees) { ofRotateY(degrees); }
+
+/**
+ * Apply a rotation around the Z axis (explicit degrees version).
+ * @param degrees Rotation angle in degrees
+ */
+inline void ofRotateZDeg(float degrees) { ofRotateZ(degrees); }
 
 /**
  * Apply a scale transformation.
@@ -709,6 +771,14 @@ void ofDrawBox(float x, float y, float z, float width, float height, float depth
 void ofDrawBox(float size);
 
 /**
+ * Draw a 3D box at origin (0,0,0) with separate dimensions.
+ * @param width Box width
+ * @param height Box height
+ * @param depth Box depth
+ */
+void ofDrawBox(float width, float height, float depth);
+
+/**
  * Draw a 3D sphere at specified position.
  * @param x X position of sphere center
  * @param y Y position of sphere center
@@ -766,6 +836,15 @@ void ofDrawCylinder(float radius, float height);
  * @param height Plane height along Y axis
  */
 void ofDrawPlane(float x, float y, float z, float width, float height);
+
+/**
+ * Draw a 3D plane on XY plane at specified 2D position (z=0).
+ * @param x X position of plane center
+ * @param y Y position of plane center
+ * @param width Plane width along X axis
+ * @param height Plane height along Y axis
+ */
+void ofDrawPlane(float x, float y, float width, float height);
 
 /**
  * Draw a 3D plane on XY plane at origin (0,0,0).
@@ -960,3 +1039,25 @@ bool ofGetLightingEnabled();
  * @param smooth If true, use smooth shading; if false, use flat shading
  */
 void ofSetSmoothLighting(bool smooth);
+
+// ============================================================================
+// Bitmap Text Drawing
+// ============================================================================
+
+/**
+ * Draw text using a simple bitmap font.
+ * Uses a built-in monospace font for quick debug/status text.
+ * @param text Text string to draw
+ * @param x X position
+ * @param y Y position
+ */
+void ofDrawBitmapString(const std::string& text, float x, float y);
+
+/**
+ * Draw text using a simple bitmap font at 3D position.
+ * @param text Text string to draw
+ * @param x X position
+ * @param y Y position
+ * @param z Z position
+ */
+void ofDrawBitmapString(const std::string& text, float x, float y, float z);

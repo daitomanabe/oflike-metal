@@ -43,6 +43,20 @@ public:
     ofParameter(const std::string& name, T value, T min, T max)
         : value_(value), min_(min), max_(max), name_(name) {}
 
+    /// Set name, value, min, max at once
+    void set(const std::string& name, T value, T min, T max) {
+        name_ = name;
+        min_ = min;
+        max_ = max;
+        set(value);
+    }
+
+    /// Set name and value (for types like bool without min/max)
+    void set(const std::string& name, T value) {
+        name_ = name;
+        set(value);
+    }
+
     // Value access
     T get() const { return value_; }
 

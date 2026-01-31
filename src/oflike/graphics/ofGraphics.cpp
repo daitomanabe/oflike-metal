@@ -61,6 +61,18 @@ namespace {
         std::stack<oflike::ofMatrix4x4> matrixStack;
         oflike::ofMatrix4x4 currentMatrix;
 
+        // Style stack for ofPushStyle/ofPopStyle
+        struct StyleState {
+            std::array<uint8_t, 4> currentColor;
+            std::array<uint8_t, 4> backgroundColor;
+            bool fillEnabled;
+            float lineWidth;
+            int blendMode;
+            bool depthTestEnabled;
+            bool lightingEnabled;
+        };
+        std::stack<StyleState> styleStack;
+
         // Texture binding (Phase 7.2)
         void* activeTexture = nullptr;  // Currently bound texture (id<MTLTexture> handle)
 
@@ -100,6 +112,14 @@ void ofSetColor(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
 
 void ofSetColor(uint8_t gray, uint8_t a) {
     ofSetColor(gray, gray, gray, a);
+}
+
+void ofSetColor(const oflike::ofColor& color) {
+    ofSetColor(color.r, color.g, color.b, color.a);
+}
+
+void ofSetColor(const oflike::ofColor& color, uint8_t alpha) {
+    ofSetColor(color.r, color.g, color.b, alpha);
 }
 
 void ofSetHexColor(uint32_t hex, uint8_t a) {
@@ -147,6 +167,39 @@ void ofSetBackgroundHexColor(uint32_t hex, uint8_t a) {
 }
 
 // ============================================================================
+// Style Stack
+// ============================================================================
+
+void ofPushStyle() {
+    auto& state = getGraphicsState();
+    GraphicsState::StyleState style;
+    std::copy(std::begin(state.currentColor), std::end(state.currentColor), style.currentColor.begin());
+    std::copy(std::begin(state.backgroundColor), std::end(state.backgroundColor), style.backgroundColor.begin());
+    style.fillEnabled = state.fillEnabled;
+    style.lineWidth = state.lineWidth;
+    style.blendMode = state.blendMode;
+    style.depthTestEnabled = state.depthTestEnabled;
+    style.lightingEnabled = state.lightingEnabled;
+    state.styleStack.push(style);
+}
+
+void ofPopStyle() {
+    auto& state = getGraphicsState();
+    if (state.styleStack.empty()) {
+        return;  // Nothing to pop
+    }
+    auto style = state.styleStack.top();
+    state.styleStack.pop();
+    std::copy(style.currentColor.begin(), style.currentColor.end(), std::begin(state.currentColor));
+    std::copy(style.backgroundColor.begin(), style.backgroundColor.end(), std::begin(state.backgroundColor));
+    state.fillEnabled = style.fillEnabled;
+    state.lineWidth = style.lineWidth;
+    state.blendMode = style.blendMode;
+    state.depthTestEnabled = style.depthTestEnabled;
+    state.lightingEnabled = style.lightingEnabled;
+}
+
+// ============================================================================
 // Background Clearing
 // ============================================================================
 
@@ -175,6 +228,10 @@ void ofBackground(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
 
 void ofBackground(uint8_t gray, uint8_t a) {
     ofBackground(gray, gray, gray, a);
+}
+
+void ofBackground(const oflike::ofColor& color) {
+    ofBackground(color.r, color.g, color.b, color.a);
 }
 
 void ofBackgroundHex(uint32_t hex, uint8_t a) {
@@ -341,6 +398,10 @@ void ofTranslate(float x, float y, float z) {
     auto& state = getGraphicsState();
     auto translationMatrix = oflike::ofMatrix4x4::newTranslationMatrix(x, y, z);
     state.currentMatrix = state.currentMatrix * translationMatrix;
+}
+
+void ofTranslate(const oflike::ofVec3f& v) {
+    ofTranslate(v.x, v.y, v.z);
 }
 
 void ofRotate(float angle, float x, float y, float z) {
@@ -1324,6 +1385,10 @@ void ofDrawBox(float size) {
     ofDrawBox(0.0f, 0.0f, 0.0f, size, size, size);
 }
 
+void ofDrawBox(float width, float height, float depth) {
+    ofDrawBox(0.0f, 0.0f, 0.0f, width, height, depth);
+}
+
 // Helper function to submit 3D geometry
 static void submit3DGeometry(const std::vector<render::Vertex3D>& vertices,
                              const std::vector<uint32_t>& indices) {
@@ -1783,6 +1848,10 @@ void ofDrawPlane(float x, float y, float z, float width, float height) {
     }
 }
 
+void ofDrawPlane(float x, float y, float width, float height) {
+    ofDrawPlane(x, y, 0.0f, width, height);
+}
+
 void ofDrawPlane(float width, float height) {
     ofDrawPlane(0.0f, 0.0f, 0.0f, width, height);
 }
@@ -2120,4 +2189,33 @@ void ofSetSmoothLighting(bool smooth) {
 
     // TODO: Update renderer state when shader integration is complete
     // This will switch between smooth (Phong) and flat shading
+}
+
+// MARK: - Bitmap Text Drawing
+
+#include "ofCoreText.h"
+
+static ofCoreText& getBitmapFont() {
+    static ofCoreText font;
+    static bool initialized = false;
+    if (!initialized) {
+        // Use a simple monospace font at small size
+        font.load("Menlo", 12);
+        initialized = true;
+    }
+    return font;
+}
+
+void ofDrawBitmapString(const std::string& text, float x, float y) {
+    auto& font = getBitmapFont();
+    if (font.isLoaded()) {
+        font.drawString(text, x, y);
+    }
+}
+
+void ofDrawBitmapString(const std::string& text, float x, float y, float z) {
+    // For 3D, we still draw at 2D position for now
+    // Full 3D text would require billboarding or 3D text rendering
+    ofDrawBitmapString(text, x, y);
+    (void)z;  // Unused for now
 }

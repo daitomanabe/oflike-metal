@@ -223,6 +223,12 @@ public:
     /// \brief Clear image data and free memory
     void clear();
 
+    /// \brief Allocate image buffer with specified dimensions and type
+    /// \param w Width in pixels
+    /// \param h Height in pixels
+    /// \param type Image type (OF_IMAGE_GRAYSCALE, OF_IMAGE_COLOR, OF_IMAGE_COLOR_ALPHA)
+    void allocate(int w, int h, ofImageType type);
+
 private:
     // ========================================================================
     // pImpl Pattern

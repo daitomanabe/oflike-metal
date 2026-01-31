@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../oflike/events/ofEvents.h"
+
 /// Base class for openFrameworks-style applications
 /// Users inherit from this class and override lifecycle methods
 ///
@@ -97,7 +99,6 @@ public:
     virtual void windowResized(int w, int h) {}
 
     /// Called when files are dragged onto the window
-    /// @param x Drag position x in pixels
-    /// @param y Drag position y in pixels
-    virtual void dragEvent(int x, int y) {}
+    /// @param dragInfo Information about the drag event including files and position
+    virtual void dragEvent(ofDragInfo dragInfo) {}
 };

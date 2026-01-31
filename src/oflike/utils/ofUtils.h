@@ -31,6 +31,11 @@ unsigned long long ofGetFrameNum();
 /// @return Current FPS
 float ofGetFrameRate();
 
+/// Get time elapsed since last frame (in seconds)
+/// Useful for frame-rate independent animations
+/// @return Time since last frame in seconds
+float ofGetLastFrameTime();
+
 /// Set target frame rate
 /// @param targetRate Target frames per second (0 = unlimited)
 void ofSetFrameRate(float targetRate);

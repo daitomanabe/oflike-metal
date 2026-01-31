@@ -5,6 +5,7 @@ xcode/
 
 # App build output (openFrameworks style bin/ directories)
 apps/*/bin/
+examples/*/bin/
 
 # Xcode generated projects (created by xcodegen)
 *.xcodeproj/

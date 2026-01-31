@@ -4,7 +4,7 @@
 #include <ctime>
 #include <sstream>
 
-namespace oflike {
+// These functions are global (no namespace) to match openFrameworks API
 
 std::string ofSystem(const std::string& command) {
     @autoreleasepool {
@@ -118,5 +118,3 @@ std::string ofGetTimestampString(const std::string& format) {
         return std::string([timestamp UTF8String]);
     }
 }
-
-} // namespace oflike
