@@ -207,15 +207,17 @@ public:
 
         // Write binary data
         for (const auto& g : gaussians) {
-            // Write position
-            file.write(reinterpret_cast<const char*>(&g.position.x), sizeof(float));
-            file.write(reinterpret_cast<const char*>(&g.position.y), sizeof(float));
-            file.write(reinterpret_cast<const char*>(&g.position.z), sizeof(float));
+            // Write position (copy to temp to get address)
+            float px = g.position.x, py = g.position.y, pz = g.position.z;
+            file.write(reinterpret_cast<const char*>(&px), sizeof(float));
+            file.write(reinterpret_cast<const char*>(&py), sizeof(float));
+            file.write(reinterpret_cast<const char*>(&pz), sizeof(float));
 
             // Write scale
-            file.write(reinterpret_cast<const char*>(&g.scale.x), sizeof(float));
-            file.write(reinterpret_cast<const char*>(&g.scale.y), sizeof(float));
-            file.write(reinterpret_cast<const char*>(&g.scale.z), sizeof(float));
+            float sx = g.scale.x, sy = g.scale.y, sz = g.scale.z;
+            file.write(reinterpret_cast<const char*>(&sx), sizeof(float));
+            file.write(reinterpret_cast<const char*>(&sy), sizeof(float));
+            file.write(reinterpret_cast<const char*>(&sz), sizeof(float));
 
             // Write rotation (quaternion components)
             float qx = g.rotation.vector.x;
@@ -231,9 +233,10 @@ public:
             file.write(reinterpret_cast<const char*>(&g.opacity), sizeof(float));
 
             // Write sh_dc
-            file.write(reinterpret_cast<const char*>(&g.sh_dc.x), sizeof(float));
-            file.write(reinterpret_cast<const char*>(&g.sh_dc.y), sizeof(float));
-            file.write(reinterpret_cast<const char*>(&g.sh_dc.z), sizeof(float));
+            float dcx = g.sh_dc.x, dcy = g.sh_dc.y, dcz = g.sh_dc.z;
+            file.write(reinterpret_cast<const char*>(&dcx), sizeof(float));
+            file.write(reinterpret_cast<const char*>(&dcy), sizeof(float));
+            file.write(reinterpret_cast<const char*>(&dcz), sizeof(float));
         }
 
         return true;
@@ -346,7 +349,7 @@ void GaussianCloud::scale(const oflike::float3& factors) {
 
 void GaussianCloud::transform(const oflike::ofMatrix4x4& matrix) {
     // Convert ofMatrix4x4 to simd_float4x4
-    simd_float4x4 m = matrix.getMatrix();
+    simd_float4x4 m = matrix.toSimd();
 
     // Extract rotation component for Gaussian orientations
     // Upper-left 3x3 is rotation+scale

@@ -90,6 +90,10 @@ file(GLOB_RECURSE OFLIKE_SOURCES
     src/oflike/*.mm
 )
 
+# Exclude incomplete addons
+list(FILTER OFLIKE_SOURCES EXCLUDE REGEX ".*apple_native.*")
+list(FILTER OFLIKE_SOURCES EXCLUDE REGEX ".*ofxOpenCv.*")
+
 # Core addons only (excluding apple_native/ofxSharp which has incomplete implementation)
 file(GLOB_RECURSE ADDON_CORE_SOURCES
     src/addons/core/**/*.cpp

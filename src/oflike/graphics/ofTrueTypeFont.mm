@@ -62,6 +62,8 @@ struct ofTrueTypeFont::Impl {
 
     // Atlas
     std::unique_ptr<ofTexture> atlasTexture;
+    ofPixels atlasPixels;  // CPU-side atlas buffer
+    bool atlasDirty = false;  // Flag to track if atlas needs GPU upload
     int atlasWidth = 1024;
     int atlasHeight = 1024;
     int atlasCursorX = 0;
@@ -129,9 +131,14 @@ bool ofTrueTypeFont::Impl::loadFont(const std::string& fontPath, float size, flo
         fontSize = size;
         loaded = true;
 
+        // Initialize CPU-side atlas buffer (grayscale)
+        atlasPixels.allocate(atlasWidth, atlasHeight, 1);
+        // Clear to transparent (0)
+        std::memset(atlasPixels.getData(), 0, atlasWidth * atlasHeight);
+        atlasDirty = true;
+
         // Initialize atlas texture
         atlasTexture = std::make_unique<ofTexture>();
-        atlasTexture->allocate(atlasWidth, atlasHeight, 1);  // Single channel (alpha)
 
         oflike::ofLogVerbose("ofTrueTypeFont") << "Loaded font: " << fontPath << " (" << size << "pt)";
         return true;
@@ -263,11 +270,18 @@ bool ofTrueTypeFont::Impl::cacheGlyph(char32_t ch) {
         return false;
     }
 
-    // Upload glyph to atlas texture
-    // Note: This uses loadData which replaces the entire texture
-    // A proper implementation would use texture sub-region updates
-    // For Phase 12.1, we upload the glyph pixels as a full texture
-    // This will be optimized in Phase 12.2 with proper atlas packing
+    // Copy glyph pixels into atlas buffer at the correct position
+    unsigned char* atlasData = atlasPixels.getData();
+    const unsigned char* glyphData = glyphPixels.getData();
+    for (int y = 0; y < glyphHeight; y++) {
+        int atlasY = atlasCursorY + y;
+        for (int x = 0; x < glyphWidth; x++) {
+            int atlasX = atlasCursorX + x;
+            atlasData[atlasY * atlasWidth + atlasX] = glyphData[y * glyphWidth + x];
+        }
+    }
+    atlasDirty = true;  // Mark atlas for GPU upload
+
     GlyphInfo info;
     info.texCoords = ofRectangle(
         (float)atlasCursorX / atlasWidth,
@@ -325,28 +339,56 @@ oflike::ofPath ofTrueTypeFont::Impl::getGlyphPath(char32_t ch) {
             return path;
         }
 
+        // State to track current point for quadratic-to-cubic conversion
+        struct PathState {
+            oflike::ofPath* path;
+            float currentX = 0;
+            float currentY = 0;
+        };
+        PathState state;
+        state.path = &path;
+
         // Convert CGPath to ofPath using CGPathApply
-        CGPathApply(cgPath, &path, [](void* info, const CGPathElement* element) {
-            oflike::ofPath* ofPath_ = static_cast<oflike::ofPath*>(info);
+        CGPathApply(cgPath, &state, [](void* info, const CGPathElement* element) {
+            PathState* state = static_cast<PathState*>(info);
+            oflike::ofPath* ofPath_ = state->path;
 
             switch (element->type) {
                 case kCGPathElementMoveToPoint:
                     ofPath_->moveTo(element->points[0].x, element->points[0].y);
+                    state->currentX = element->points[0].x;
+                    state->currentY = element->points[0].y;
                     break;
 
                 case kCGPathElementAddLineToPoint:
                     ofPath_->lineTo(element->points[0].x, element->points[0].y);
+                    state->currentX = element->points[0].x;
+                    state->currentY = element->points[0].y;
                     break;
 
-                case kCGPathElementAddQuadCurveToPoint:
-                    // Convert quadratic to cubic Bezier
-                    // Quadratic: P(t) = (1-t)^2*P0 + 2(1-t)t*P1 + t^2*P2
-                    // Cubic: P(t) = (1-t)^3*P0 + 3(1-t)^2*t*CP1 + 3(1-t)t^2*CP2 + t^3*P3
-                    // CP1 = P0 + 2/3*(P1-P0), CP2 = P2 + 2/3*(P1-P2)
-                    // Note: We don't have the current point (P0), so we'll use a simpler approach
-                    // by converting to curveTo (Catmull-Rom), which is close enough for fonts
-                    ofPath_->curveTo(element->points[1].x, element->points[1].y);
+                case kCGPathElementAddQuadCurveToPoint: {
+                    // Convert quadratic bezier to cubic bezier
+                    // Quadratic: P0 (current), P1 (control), P2 (end)
+                    // Cubic control points:
+                    // CP1 = P0 + 2/3 * (P1 - P0)
+                    // CP2 = P2 + 2/3 * (P1 - P2)
+                    float p0x = state->currentX;
+                    float p0y = state->currentY;
+                    float p1x = element->points[0].x;  // Quadratic control point
+                    float p1y = element->points[0].y;
+                    float p2x = element->points[1].x;  // End point
+                    float p2y = element->points[1].y;
+
+                    float cp1x = p0x + (2.0f / 3.0f) * (p1x - p0x);
+                    float cp1y = p0y + (2.0f / 3.0f) * (p1y - p0y);
+                    float cp2x = p2x + (2.0f / 3.0f) * (p1x - p2x);
+                    float cp2y = p2y + (2.0f / 3.0f) * (p1y - p2y);
+
+                    ofPath_->bezierTo(cp1x, cp1y, 0, cp2x, cp2y, 0, p2x, p2y, 0);
+                    state->currentX = p2x;
+                    state->currentY = p2y;
                     break;
+                }
 
                 case kCGPathElementAddCurveToPoint:
                     ofPath_->bezierTo(
@@ -354,6 +396,8 @@ oflike::ofPath ofTrueTypeFont::Impl::getGlyphPath(char32_t ch) {
                         element->points[1].x, element->points[1].y, 0,
                         element->points[2].x, element->points[2].y, 0
                     );
+                    state->currentX = element->points[2].x;
+                    state->currentY = element->points[2].y;
                     break;
 
                 case kCGPathElementCloseSubpath:
@@ -403,6 +447,12 @@ bool ofTrueTypeFont::isLoaded() const {
 }
 
 void ofTrueTypeFont::drawString(const std::string& text, float x, float y) const {
+    // Use vector path rendering for now (texture-based rendering has issues)
+    // TODO: Fix texture atlas rendering in future update
+    drawStringAsShapes(text, x, y);
+    return;
+
+    // Original texture-based implementation (disabled due to crash):
     if (!impl_->loaded) {
         oflike::ofLogWarning("ofTrueTypeFont") << "Font not loaded";
         return;
@@ -426,6 +476,20 @@ void ofTrueTypeFont::drawString(const std::string& text, float x, float y) const
 
     if (!impl_->atlasTexture) {
         oflike::ofLogWarning("ofTrueTypeFont") << "Atlas texture not initialized";
+        return;
+    }
+
+    // Upload atlas to GPU if dirty
+    if (impl_->atlasDirty) {
+        impl_->atlasTexture->loadData(impl_->atlasPixels);
+        impl_->atlasDirty = false;
+        oflike::ofLogVerbose("ofTrueTypeFont") << "Atlas uploaded to GPU, handle: " << impl_->atlasTexture->getNativeHandle();
+    }
+
+    // Safety check: skip rendering if texture isn't ready
+    void* textureHandle = impl_->atlasTexture->getNativeHandle();
+    if (!textureHandle) {
+        oflike::ofLogWarning("ofTrueTypeFont") << "Atlas texture not ready, skipping render";
         return;
     }
 
@@ -510,7 +574,7 @@ void ofTrueTypeFont::drawString(const std::string& text, float x, float y) const
         cmd.vertexCount = static_cast<uint32_t>(vertices.size());
         cmd.primitiveType = render::PrimitiveType::Triangle;
         cmd.blendMode = render::BlendMode::Alpha;
-        cmd.texture = impl_->atlasTexture->getNativeHandle();
+        cmd.texture = textureHandle;  // Use cached handle from safety check above
 
         // Get current transform matrix from graphics state
         oflike::ofMatrix4x4 mat = ofGetCurrentMatrix();

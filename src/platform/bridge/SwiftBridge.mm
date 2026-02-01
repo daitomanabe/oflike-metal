@@ -1,8 +1,8 @@
 #import "SwiftBridge.h"
 #include <memory>
 #include <iostream>
-#include "../../core/TestApp.h"
 #include "../../core/Context.h"
+#include "../../oflike/ofApp.h"  // For ofBaseApp class definition
 #include "../../core/EventDispatcher.h"
 #include "../../render/metal/MetalRenderer.h"  // Phase 16.2: For performance stats
 
@@ -91,10 +91,9 @@ extern "C" ofBaseApp* ofCreateApp(void);
             userApp_.reset(ofCreateApp());
             std::cout << "[OFLBridge] User app created via ofCreateApp()" << std::endl;
         } else {
-            // Fallback: Create TestApp if no factory is registered
-            // This maintains backward compatibility for Phase 1 verification
-            std::cout << "[OFLBridge] WARNING: No app factory registered, using TestApp fallback" << std::endl;
-            userApp_ = std::make_unique<TestApp>();
+            // No app factory - this is an error
+            std::cerr << "[OFLBridge] ERROR: No app factory registered (need ofCreateApp() function)" << std::endl;
+            return;
         }
 
         // Phase 13.4: Register app with EventDispatcher
