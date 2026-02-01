@@ -10,26 +10,26 @@ struct MetalView: View {
     @StateObject private var coordinator = MetalViewCoordinator()
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
+        ZStack(alignment: .topTrailing) {
             // Metal rendering view
             MetalViewRepresentable(coordinator: coordinator)
 
-            // FPS overlay (Phase 1.5)
-            VStack(alignment: .leading, spacing: 4) {
+            // FPS overlay (top-right)
+            VStack(alignment: .trailing, spacing: 4) {
                 Text("FPS: \(Int(coordinator.currentFPS))")
-                    .font(.system(size: 14, weight: .medium, design: .monospaced))
-                    .foregroundColor(.white)
+                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.7))
                 Text("Frame: \(coordinator.frameCount)")
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.8))
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.5))
                 Text("Elapsed: \(Int(coordinator.getElapsedTime()))s")
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.8))
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.5))
             }
-            .padding(12)
-            .background(Color.black.opacity(0.6))
-            .cornerRadius(8)
-            .padding(12)
+            .padding(8)
+            .background(Color.black.opacity(0.4))
+            .cornerRadius(6)
+            .padding(8)
         }
     }
 }
@@ -221,15 +221,70 @@ private class MouseTrackingMTKView: MTKView {
     }
 
     override func keyDown(with event: NSEvent) {
-        // Get the key code from the event
-        let keyCode = Int(event.keyCode)
-        mouseEventReceiver?.keyPressed(key: keyCode)
+        // Map macOS keyCode to ASCII for openFrameworks compatibility
+        let key = mapKeyCodeToASCII(Int(event.keyCode))
+        mouseEventReceiver?.keyPressed(key: key)
     }
 
     override func keyUp(with event: NSEvent) {
-        // Get the key code from the event
-        let keyCode = Int(event.keyCode)
-        mouseEventReceiver?.keyReleased(key: keyCode)
+        let key = mapKeyCodeToASCII(Int(event.keyCode))
+        mouseEventReceiver?.keyReleased(key: key)
+    }
+
+    /// Map macOS keyCode to ASCII for common keys
+    private func mapKeyCodeToASCII(_ keyCode: Int) -> Int {
+        switch keyCode {
+        // Letters (lowercase)
+        case 0: return 97   // a
+        case 1: return 115  // s
+        case 2: return 100  // d
+        case 3: return 102  // f
+        case 4: return 104  // h
+        case 5: return 103  // g
+        case 6: return 122  // z
+        case 7: return 120  // x
+        case 8: return 99   // c
+        case 9: return 118  // v
+        case 11: return 98  // b
+        case 12: return 113 // q
+        case 13: return 119 // w
+        case 14: return 101 // e
+        case 15: return 114 // r
+        case 16: return 121 // y
+        case 17: return 116 // t
+        case 31: return 111 // o
+        case 32: return 117 // u
+        case 34: return 105 // i
+        case 35: return 112 // p
+        case 37: return 108 // l
+        case 38: return 106 // j
+        case 40: return 107 // k
+        case 45: return 110 // n
+        case 46: return 109 // m
+        // Numbers
+        case 18: return 49  // 1
+        case 19: return 50  // 2
+        case 20: return 51  // 3
+        case 21: return 52  // 4
+        case 22: return 54  // 6
+        case 23: return 53  // 5
+        case 25: return 57  // 9
+        case 26: return 55  // 7
+        case 28: return 56  // 8
+        case 29: return 48  // 0
+        // Special keys
+        case 49: return 32  // Space
+        case 36: return 13  // Return
+        case 48: return 9   // Tab
+        case 51: return 8   // Delete (backspace)
+        case 53: return 27  // Escape
+        // Arrow keys
+        case 123: return 0x100 + 1  // Left
+        case 124: return 0x100 + 2  // Right
+        case 125: return 0x100 + 3  // Down
+        case 126: return 0x100 + 4  // Up
+        default: return keyCode + 0x200
+        }
     }
 
     // MARK: - Drag and Drop

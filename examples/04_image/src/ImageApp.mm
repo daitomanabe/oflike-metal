@@ -1,5 +1,6 @@
 #include "ImageApp.h"
 #include <cmath>
+#include <string>
 
 void ImageApp::setup() {
     ofSetFrameRate(60);
@@ -63,7 +64,7 @@ void ImageApp::draw() {
 
     // Mode indicator
     ofSetColor(255);
-    ofDrawRectangle(ofGetWidth() - 150, 40, 10, 10);
+    ofDrawBitmapString("Mode: " + std::to_string(mode) + " (Press SPACE to change)", 20, 30);
 }
 
 void ImageApp::keyPressed(int key) {

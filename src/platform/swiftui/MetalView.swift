@@ -221,15 +221,98 @@ private class MouseTrackingMTKView: MTKView {
     }
 
     override func keyDown(with event: NSEvent) {
-        // Get the key code from the event
-        let keyCode = Int(event.keyCode)
-        mouseEventReceiver?.keyPressed(key: keyCode)
+        // Always use keyCode mapping for reliability
+        // event.characters can be unreliable in SwiftUI context
+        let key = mapKeyCodeToASCII(Int(event.keyCode))
+        mouseEventReceiver?.keyPressed(key: key)
     }
 
     override func keyUp(with event: NSEvent) {
-        // Get the key code from the event
-        let keyCode = Int(event.keyCode)
-        mouseEventReceiver?.keyReleased(key: keyCode)
+        let key = mapKeyCodeToASCII(Int(event.keyCode))
+        mouseEventReceiver?.keyReleased(key: key)
+    }
+
+    /// Map macOS keyCode to ASCII for common keys
+    private func mapKeyCodeToASCII(_ keyCode: Int) -> Int {
+        // Reference: https://eastmanreference.com/complete-list-of-applescript-key-codes
+        switch keyCode {
+        // Letters (lowercase)
+        case 0: return 97   // a
+        case 1: return 115  // s
+        case 2: return 100  // d
+        case 3: return 102  // f
+        case 4: return 104  // h
+        case 5: return 103  // g
+        case 6: return 122  // z
+        case 7: return 120  // x
+        case 8: return 99   // c
+        case 9: return 118  // v
+        case 11: return 98  // b
+        case 12: return 113 // q
+        case 13: return 119 // w
+        case 14: return 101 // e
+        case 15: return 114 // r
+        case 16: return 121 // y
+        case 17: return 116 // t
+        case 31: return 111 // o
+        case 32: return 117 // u
+        case 34: return 105 // i
+        case 35: return 112 // p
+        case 37: return 108 // l
+        case 38: return 106 // j
+        case 40: return 107 // k
+        case 45: return 110 // n
+        case 46: return 109 // m
+        // Numbers
+        case 18: return 49  // 1
+        case 19: return 50  // 2
+        case 20: return 51  // 3
+        case 21: return 52  // 4
+        case 22: return 54  // 6
+        case 23: return 53  // 5
+        case 24: return 61  // =
+        case 25: return 57  // 9
+        case 26: return 55  // 7
+        case 27: return 45  // -
+        case 28: return 56  // 8
+        case 29: return 48  // 0
+        // Special keys
+        case 49: return 32  // Space
+        case 36: return 13  // Return
+        case 48: return 9   // Tab
+        case 51: return 8   // Delete (backspace)
+        case 53: return 27  // Escape
+        case 76: return 13  // Enter (numpad)
+        // Punctuation
+        case 33: return 91  // [
+        case 30: return 93  // ]
+        case 39: return 39  // '
+        case 41: return 59  // ;
+        case 42: return 92  // \
+        case 43: return 44  // ,
+        case 44: return 47  // /
+        case 47: return 46  // .
+        case 50: return 96  // `
+        // Arrow keys (use OF key codes)
+        case 123: return 0x100 + 1  // Left arrow
+        case 124: return 0x100 + 2  // Right arrow
+        case 125: return 0x100 + 3  // Down arrow
+        case 126: return 0x100 + 4  // Up arrow
+        // Function keys
+        case 122: return 0x100 + 10 // F1
+        case 120: return 0x100 + 11 // F2
+        case 99:  return 0x100 + 12 // F3
+        case 118: return 0x100 + 13 // F4
+        case 96:  return 0x100 + 14 // F5
+        case 97:  return 0x100 + 15 // F6
+        case 98:  return 0x100 + 16 // F7
+        case 100: return 0x100 + 17 // F8
+        case 101: return 0x100 + 18 // F9
+        case 109: return 0x100 + 19 // F10
+        case 103: return 0x100 + 20 // F11
+        case 111: return 0x100 + 21 // F12
+        default: return keyCode + 0x200  // Unknown: mark as raw keyCode
+        }
     }
 
     // MARK: - Drag and Drop
