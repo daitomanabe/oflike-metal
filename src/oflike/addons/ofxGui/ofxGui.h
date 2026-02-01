@@ -1,125 +1,207 @@
 #pragma once
 
-/// ofxGui - GUI panel for controlling parameters
-/// Stub implementation - parameters work but no visual rendering
-/// Compatible with openFrameworks ofxGui addon API
+// ofxGui - SwiftUI-based GUI for oflike-metal
+// Architecture: SwiftUI for GUI rendering, C++ for parameter management
+// Compatible with: macOS 13.0+
 
 #include <string>
 #include <functional>
-#include "../../types/ofColor.h"
+#include <memory>
+#include "../../../oflike/types/ofColor.h"
 
-/// ofxGuiGroup - Collapsible group of controls
+// Use oflike types
+using oflike::ofColor;
+
+// Forward declarations
+class GuiFloatParameter;
+class GuiIntParameter;
+class GuiBoolParameter;
+class GuiColorParameter;
+class GuiButtonParameter;
+class GuiStringParameter;
+
+// MARK: - ofxGuiGroup
+
+/// GUI parameter group
+/// Groups related parameters together in the GUI
 class ofxGuiGroup {
 public:
-    ofxGuiGroup() = default;
-    ~ofxGuiGroup() = default;
+    ofxGuiGroup();
+    ofxGuiGroup(const std::string& name);
+    ~ofxGuiGroup();
 
-    /// Setup the group with a name
-    void setup(const std::string& name = "Group") {
-        name_ = name;
-    }
+    /// Set group name
+    void setName(const std::string& name);
 
-    /// Set the group name
-    void setName(const std::string& name) {
-        name_ = name;
-    }
+    /// Get group name
+    std::string getName() const;
 
-    /// Add a float slider
-    void addSlider(const std::string& name, float& value, float min, float max) {
-        (void)name; (void)value; (void)min; (void)max;
-    }
+    // Parameter creation methods
+    void addSlider(const std::string& name, float& value, float min, float max);
+    void addSlider(const std::string& name, int& value, int min, int max);
+    void addToggle(const std::string& name, bool& value);
+    void addButton(const std::string& name, std::function<void()> callback);
+    void addColor(const std::string& name, ofColor& color);
+    void addLabel(const std::string& name, std::string& value);
 
-    /// Add an int slider
-    void addSlider(const std::string& name, int& value, int min, int max) {
-        (void)name; (void)value; (void)min; (void)max;
-    }
-
-    /// Add a toggle
-    void addToggle(const std::string& name, bool& value) {
-        (void)name; (void)value;
-    }
-
-    /// Add a color picker
-    void addColor(const std::string& name, oflike::ofColor& value) {
-        (void)name; (void)value;
-    }
-
-    /// Add a button with callback
-    void addButton(const std::string& name, std::function<void()> callback) {
-        (void)name; (void)callback;
-    }
-
-    const std::string& getName() const { return name_; }
+    /// Sync parameter values from GUI (call in update() loop)
+    void sync();
 
 private:
-    std::string name_;
+    class Impl;
+    std::unique_ptr<Impl> impl_;
 };
 
-/// ofxPanel - Main GUI container
+// MARK: - ofxPanel
+
+/// Main GUI panel
+/// Container for GUI groups and parameters
+/// Renders using SwiftUI with .ultraThinMaterial background
 class ofxPanel {
 public:
-    ofxPanel() = default;
-    ~ofxPanel() = default;
+    ofxPanel();
+    ~ofxPanel();
 
-    /// Setup the panel with a title
-    void setup(const std::string& name = "Panel") {
-        name_ = name;
-    }
+    /// Setup panel with name
+    void setup(const std::string& name = "GUI Panel");
 
-    /// Add a float slider (uses reference, so changes reflect in original)
-    void addSlider(const std::string& name, float& value, float min, float max) {
-        (void)name; (void)value; (void)min; (void)max;
-        // Stub - in full implementation would create GUI element
-    }
+    /// Add a parameter group
+    void add(ofxGuiGroup& group);
 
-    /// Add an int slider
-    void addSlider(const std::string& name, int& value, int min, int max) {
-        (void)name; (void)value; (void)min; (void)max;
-        // Stub
-    }
+    // Direct parameter addition (creates default group)
+    void addSlider(const std::string& name, float& value, float min, float max);
+    void addSlider(const std::string& name, int& value, int min, int max);
+    void addToggle(const std::string& name, bool& value);
+    void addButton(const std::string& name, std::function<void()> callback);
+    void addColor(const std::string& name, ofColor& color);
+    void addLabel(const std::string& name, std::string& value);
 
-    /// Add a toggle/checkbox
-    void addToggle(const std::string& name, bool& value) {
-        (void)name; (void)value;
-        // Stub
-    }
+    /// Get panel name
+    std::string getName() const;
 
-    /// Add a color picker
-    void addColor(const std::string& name, oflike::ofColor& value) {
-        (void)name; (void)value;
-        // Stub
-    }
+    /// Clear all parameters
+    void clear();
 
-    /// Add a button with callback
-    void addButton(const std::string& name, std::function<void()> callback) {
-        (void)name; (void)callback;
-        // Stub - in full impl would trigger callback on click
-    }
-
-    /// Add a label (read-only text)
-    void addLabel(const std::string& name, std::string& value) {
-        (void)name; (void)value;
-        // Stub
-    }
-
-    /// Add a group to the panel
-    void add(ofxGuiGroup& group) {
-        (void)group;
-        // Stub - groups would be stored and rendered
-    }
-
-    /// Draw the panel (stub - does nothing for now)
-    void draw() {
-        // In full implementation, would render GUI
-        // For now, the GUI should be done in SwiftUI
-    }
-
-    /// Get the panel name
-    const std::string& getName() const { return name_; }
+    /// Sync all parameter values from GUI (call in update() loop)
+    void sync();
 
 private:
-    std::string name_;
+    class Impl;
+    std::unique_ptr<Impl> impl_;
 };
 
-// Convenience alias
-using ofColor = oflike::ofColor;
+// MARK: - Convenience Types
+
+/// Float slider parameter wrapper
+class ofxFloatSlider {
+public:
+    ofxFloatSlider();
+    ofxFloatSlider(const std::string& name, float value, float min, float max, const std::string& group = "General");
+    ~ofxFloatSlider();
+
+    void setup(const std::string& name, float value, float min, float max, const std::string& group = "General");
+
+    float getValue() const;
+    void setValue(float value);
+
+    operator float() const;
+    ofxFloatSlider& operator=(float value);
+
+private:
+    class Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+/// Int slider parameter wrapper
+class ofxIntSlider {
+public:
+    ofxIntSlider();
+    ofxIntSlider(const std::string& name, int value, int min, int max, const std::string& group = "General");
+    ~ofxIntSlider();
+
+    void setup(const std::string& name, int value, int min, int max, const std::string& group = "General");
+
+    int getValue() const;
+    void setValue(int value);
+
+    operator int() const;
+    ofxIntSlider& operator=(int value);
+
+private:
+    class Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+/// Boolean toggle parameter wrapper
+class ofxToggle {
+public:
+    ofxToggle();
+    ofxToggle(const std::string& name, bool value, const std::string& group = "General");
+    ~ofxToggle();
+
+    void setup(const std::string& name, bool value, const std::string& group = "General");
+
+    bool getValue() const;
+    void setValue(bool value);
+
+    operator bool() const;
+    ofxToggle& operator=(bool value);
+
+private:
+    class Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+/// Button parameter wrapper
+class ofxButton {
+public:
+    ofxButton();
+    ofxButton(const std::string& name, std::function<void()> callback, const std::string& group = "General");
+    ~ofxButton();
+
+    void setup(const std::string& name, std::function<void()> callback, const std::string& group = "General");
+
+private:
+    class Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+/// Color picker parameter wrapper
+class ofxColorPicker {
+public:
+    ofxColorPicker();
+    ofxColorPicker(const std::string& name, const ofColor& color, const std::string& group = "General");
+    ~ofxColorPicker();
+
+    void setup(const std::string& name, const ofColor& color, const std::string& group = "General");
+
+    ofColor getColor() const;
+    void setColor(const ofColor& color);
+
+    operator ofColor() const;
+    ofxColorPicker& operator=(const ofColor& color);
+
+private:
+    class Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+/// Label (text field) parameter wrapper
+class ofxLabel {
+public:
+    ofxLabel();
+    ofxLabel(const std::string& name, const std::string& value, const std::string& group = "General");
+    ~ofxLabel();
+
+    void setup(const std::string& name, const std::string& value, const std::string& group = "General");
+
+    std::string getValue() const;
+    void setValue(const std::string& value);
+
+    operator std::string() const;
+    ofxLabel& operator=(const std::string& value);
+
+private:
+    class Impl;
+    std::unique_ptr<Impl> impl_;
+};

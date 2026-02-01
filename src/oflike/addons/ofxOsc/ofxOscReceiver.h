@@ -1,58 +1,94 @@
 #pragma once
 
-/// ofxOscReceiver - OSC message receiver
-/// Compatible with openFrameworks ofxOsc addon
-
 #include "ofxOscMessage.h"
-#include <string>
 #include <memory>
 
-/// OSC receiver using UDP
+/// \brief Receives OSC messages and bundles over UDP.
+///
+/// ofxOscReceiver allows you to receive OSC messages from a remote host.
+/// You can either poll for messages using hasWaitingMessages()/getNextMessage()
+/// or run a blocking listener thread.
+///
+/// Example usage (polling):
+/// \code
+/// ofxOscReceiver receiver;
+/// receiver.setup(12345);
+///
+/// void update() {
+///     while (receiver.hasWaitingMessages()) {
+///         ofxOscMessage msg;
+///         receiver.getNextMessage(msg);
+///         if (msg.getAddress() == "/test") {
+///             int value = msg.getArgAsInt32(0);
+///         }
+///     }
+/// }
+/// \endcode
+///
+/// Example usage (listener thread):
+/// \code
+/// ofxOscReceiver receiver;
+/// receiver.setup(12345);
+/// receiver.start();  // Start listener thread
+///
+/// // Messages are queued automatically
+/// // Call stop() to stop the thread
+/// \endcode
 class ofxOscReceiver {
 public:
     ofxOscReceiver();
     ~ofxOscReceiver();
 
-    // Move semantics
-    ofxOscReceiver(ofxOscReceiver&& other) noexcept;
-    ofxOscReceiver& operator=(ofxOscReceiver&& other) noexcept;
-
-    // Delete copy
+    // Disable copy (socket and thread management)
     ofxOscReceiver(const ofxOscReceiver&) = delete;
     ofxOscReceiver& operator=(const ofxOscReceiver&) = delete;
 
-    /// Setup the receiver with a port
-    /// @param port UDP port to listen on
-    /// @return true if setup succeeded
+    // Setup
+    /// \brief Set up the receiver to listen on a specific port
+    /// \param port Port number to listen on (1-65535)
+    /// \return true on success, false on failure
     bool setup(int port);
 
-    /// Start the receiver thread
+    /// \brief Set up the receiver to listen on a multicast group
+    /// \param multicastGroup Multicast group address (e.g., "224.0.0.1")
+    /// \param port Port number to listen on (1-65535)
+    /// \return true on success, false on failure
+    bool setupMulticast(const std::string& multicastGroup, int port);
+
+    /// \brief Check if the receiver is set up and ready
+    bool isSetup() const;
+
+    /// \brief Get the port number we're listening on
+    int getPort() const;
+
+    // Listener thread control
+    /// \brief Start the listener thread (blocking in background thread)
+    /// Messages are automatically queued and can be retrieved with getNextMessage()
     void start();
 
-    /// Stop the receiver thread
+    /// \brief Stop the listener thread
     void stop();
 
-    /// Shutdown and cleanup
-    void shutdown();
-
-    /// Check if there are waiting messages
-    /// @return true if there are messages to process
-    bool hasWaitingMessages() const;
-
-    /// Get the next waiting message
-    /// @param message Reference to fill with the next message
-    /// @return true if a message was retrieved
-    bool getNextMessage(ofxOscMessage& message);
-
-    /// Get the port
-    int getPort() const { return port_; }
-
-    /// Check if running
+    /// \brief Check if the listener thread is running
     bool isListening() const;
 
-private:
-    struct Impl;
-    std::unique_ptr<Impl> impl_;
+    // Message retrieval (polling mode or after start())
+    /// \brief Check if there are messages waiting in the queue
+    bool hasWaitingMessages() const;
 
-    int port_ = 0;
+    /// \brief Get the next message from the queue
+    /// \param message Reference to store the retrieved message
+    /// \return true if a message was retrieved, false if queue was empty
+    bool getNextMessage(ofxOscMessage& message);
+
+    /// \brief Get the number of messages waiting in the queue
+    size_t getNumWaitingMessages() const;
+
+    // Shutdown
+    /// \brief Stop listening and clean up
+    void shutdown();
+
+private:
+    class Impl;
+    std::unique_ptr<Impl> impl_;
 };

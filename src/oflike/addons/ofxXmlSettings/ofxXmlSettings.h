@@ -1,202 +1,193 @@
 #pragma once
 
-/// ofxXmlSettings - XML settings storage and persistence
-/// Compatible with openFrameworks ofxXmlSettings addon API
-/// Uses pugixml for XML parsing
-
 #include <string>
 #include <vector>
-#include "pugixml.hpp"
+#include <memory>
 
-/// XML settings class for loading/saving configuration
+/// \brief XML Settings reader/writer using pugixml
+///
+/// ofxXmlSettings provides a simple interface for reading and writing XML configuration files.
+/// It uses a tag-based navigation system where you can push/pop into nested tags and
+/// read/write values at each level.
+///
+/// Example usage:
+/// \code
+/// ofxXmlSettings xml;
+/// xml.load("settings.xml");
+///
+/// xml.pushTag("config");
+/// xml.pushTag("display");
+/// int width = xml.getValue("width", 1920);
+/// int height = xml.getValue("height", 1080);
+/// xml.popTag(); // display
+/// xml.popTag(); // config
+/// \endcode
 class ofxXmlSettings {
 public:
-    ofxXmlSettings() = default;
-    ~ofxXmlSettings() = default;
+    ofxXmlSettings();
+    ~ofxXmlSettings();
 
-    /// Load XML from file
-    /// @param filename Path to XML file
-    /// @return true if loaded successfully
-    bool load(const std::string& filename) {
-        currentPath_.clear();
-        pugi::xml_parse_result result = doc_.load_file(filename.c_str());
-        return result;
-    }
+    // Copy constructor and assignment
+    ofxXmlSettings(const ofxXmlSettings& other);
+    ofxXmlSettings& operator=(const ofxXmlSettings& other);
 
-    /// Save XML to file
-    /// @param filename Path to save to
-    /// @return true if saved successfully
-    bool save(const std::string& filename) {
-        return doc_.save_file(filename.c_str());
-    }
+    // File I/O
+    /// \brief Load XML from file
+    /// \param path Path to XML file
+    /// \return true if successful
+    bool load(const std::string& path);
 
-    /// Clear all data
-    void clear() {
-        doc_.reset();
-        currentPath_.clear();
-    }
+    /// \brief Save XML to file
+    /// \param path Path to save XML file
+    /// \return true if successful
+    bool save(const std::string& path);
 
-    /// Add a tag at current level
-    /// @param name Tag name
-    void addTag(const std::string& name) {
-        pugi::xml_node node = getCurrentNode();
-        node.append_child(name.c_str());
-    }
+    /// \brief Load XML from string
+    /// \param xmlStr XML content as string
+    /// \return true if successful
+    bool loadFromString(const std::string& xmlStr);
 
-    /// Push into a tag (navigate into it)
-    /// @param name Tag name to enter
-    /// @param index Which occurrence (0-based), default 0
-    /// @return true if tag exists and was entered
-    bool pushTag(const std::string& name, int index = 0) {
-        pugi::xml_node node = getCurrentNode();
-        pugi::xml_node child = node.child(name.c_str());
+    /// \brief Get XML content as string
+    /// \return XML content
+    std::string toString() const;
 
-        // Navigate to nth occurrence
-        for (int i = 0; i < index && child; ++i) {
-            child = child.next_sibling(name.c_str());
-        }
+    /// \brief Clear all data
+    void clear();
 
-        if (child) {
-            currentPath_.push_back(name);
-            return true;
-        }
-        return false;
-    }
+    // Navigation
+    /// \brief Push into a tag (move down the XML tree)
+    /// \param name Tag name to push into
+    /// \param which Index if multiple tags with same name (default 0)
+    /// \return true if tag exists
+    bool pushTag(const std::string& name, int which = 0);
 
-    /// Pop out of current tag
-    void popTag() {
-        if (!currentPath_.empty()) {
-            currentPath_.pop_back();
-        }
-    }
+    /// \brief Pop out of current tag (move up the XML tree)
+    /// \return true if successful
+    bool popTag();
 
-    /// Get integer value
-    int getValue(const std::string& name, int defaultValue) const {
-        pugi::xml_node node = getCurrentNode();
-        pugi::xml_node child = node.child(name.c_str());
-        if (child && child.text()) {
-            return child.text().as_int(defaultValue);
-        }
-        return defaultValue;
-    }
+    /// \brief Get current tag level depth
+    /// \return Current level (0 = root)
+    int getLevel() const;
 
-    /// Get float value
-    float getValue(const std::string& name, float defaultValue) const {
-        pugi::xml_node node = getCurrentNode();
-        pugi::xml_node child = node.child(name.c_str());
-        if (child && child.text()) {
-            return child.text().as_float(defaultValue);
-        }
-        return defaultValue;
-    }
+    /// \brief Check if tag exists at current level
+    /// \param name Tag name to check
+    /// \param which Index if multiple tags with same name (default 0)
+    /// \return true if tag exists
+    bool tagExists(const std::string& name, int which = 0) const;
 
-    /// Get double value
-    double getValue(const std::string& name, double defaultValue) const {
-        pugi::xml_node node = getCurrentNode();
-        pugi::xml_node child = node.child(name.c_str());
-        if (child && child.text()) {
-            return child.text().as_double(defaultValue);
-        }
-        return defaultValue;
-    }
+    /// \brief Get number of tags with given name at current level
+    /// \param name Tag name to count
+    /// \return Number of tags
+    int getNumTags(const std::string& name) const;
 
-    /// Get bool value
-    bool getValue(const std::string& name, bool defaultValue) const {
-        pugi::xml_node node = getCurrentNode();
-        pugi::xml_node child = node.child(name.c_str());
-        if (child && child.text()) {
-            return child.text().as_bool(defaultValue);
-        }
-        return defaultValue;
-    }
+    /// \brief Get current tag name
+    /// \return Tag name at current level
+    std::string getCurrentTag() const;
 
-    /// Get string value
-    std::string getValue(const std::string& name, const std::string& defaultValue) const {
-        pugi::xml_node node = getCurrentNode();
-        pugi::xml_node child = node.child(name.c_str());
-        if (child && child.text()) {
-            const char* val = child.text().as_string();
-            return val ? std::string(val) : defaultValue;
-        }
-        return defaultValue;
-    }
+    // Value getters
+    /// \brief Get integer value
+    /// \param name Tag name
+    /// \param defaultValue Default value if tag doesn't exist
+    /// \param which Index if multiple tags with same name (default 0)
+    /// \return Integer value
+    int getValue(const std::string& name, int defaultValue, int which = 0) const;
 
-    /// Set integer value
-    void setValue(const std::string& name, int value) {
-        setValueInternal(name, std::to_string(value));
-    }
+    /// \brief Get float value
+    /// \param name Tag name
+    /// \param defaultValue Default value if tag doesn't exist
+    /// \param which Index if multiple tags with same name (default 0)
+    /// \return Float value
+    float getValue(const std::string& name, float defaultValue, int which = 0) const;
 
-    /// Set float value
-    void setValue(const std::string& name, float value) {
-        setValueInternal(name, std::to_string(value));
-    }
+    /// \brief Get double value
+    /// \param name Tag name
+    /// \param defaultValue Default value if tag doesn't exist
+    /// \param which Index if multiple tags with same name (default 0)
+    /// \return Double value
+    double getValue(const std::string& name, double defaultValue, int which = 0) const;
 
-    /// Set double value
-    void setValue(const std::string& name, double value) {
-        setValueInternal(name, std::to_string(value));
-    }
+    /// \brief Get string value
+    /// \param name Tag name
+    /// \param defaultValue Default value if tag doesn't exist
+    /// \param which Index if multiple tags with same name (default 0)
+    /// \return String value
+    std::string getValue(const std::string& name, const std::string& defaultValue, int which = 0) const;
 
-    /// Set bool value
-    void setValue(const std::string& name, bool value) {
-        setValueInternal(name, value ? "true" : "false");
-    }
+    /// \brief Get boolean value
+    /// \param name Tag name
+    /// \param defaultValue Default value if tag doesn't exist
+    /// \param which Index if multiple tags with same name (default 0)
+    /// \return Boolean value
+    bool getValue(const std::string& name, bool defaultValue, int which = 0) const;
 
-    /// Set string value
-    void setValue(const std::string& name, const std::string& value) {
-        setValueInternal(name, value);
-    }
+    // Value setters
+    /// \brief Set integer value
+    /// \param name Tag name
+    /// \param value Value to set
+    /// \param which Index if multiple tags with same name (default 0)
+    /// \return true if successful
+    bool setValue(const std::string& name, int value, int which = 0);
 
-    /// Get number of tags with given name at current level
-    int getNumTags(const std::string& name) const {
-        pugi::xml_node node = getCurrentNode();
-        int count = 0;
-        for (pugi::xml_node child = node.child(name.c_str()); child; child = child.next_sibling(name.c_str())) {
-            ++count;
-        }
-        return count;
-    }
+    /// \brief Set float value
+    /// \param name Tag name
+    /// \param value Value to set
+    /// \param which Index if multiple tags with same name (default 0)
+    /// \return true if successful
+    bool setValue(const std::string& name, float value, int which = 0);
 
-    /// Check if tag exists at current level
-    bool tagExists(const std::string& name, int index = 0) const {
-        pugi::xml_node node = getCurrentNode();
-        pugi::xml_node child = node.child(name.c_str());
-        for (int i = 0; i < index && child; ++i) {
-            child = child.next_sibling(name.c_str());
-        }
-        return static_cast<bool>(child);
-    }
+    /// \brief Set double value
+    /// \param name Tag name
+    /// \param value Value to set
+    /// \param which Index if multiple tags with same name (default 0)
+    /// \return true if successful
+    bool setValue(const std::string& name, double value, int which = 0);
+
+    /// \brief Set string value
+    /// \param name Tag name
+    /// \param value Value to set
+    /// \param which Index if multiple tags with same name (default 0)
+    /// \return true if successful
+    bool setValue(const std::string& name, const std::string& value, int which = 0);
+
+    /// \brief Set boolean value
+    /// \param name Tag name
+    /// \param value Value to set
+    /// \param which Index if multiple tags with same name (default 0)
+    /// \return true if successful
+    bool setValue(const std::string& name, bool value, int which = 0);
+
+    // Tag manipulation
+    /// \brief Add a new tag at current level
+    /// \param name Tag name to add
+    /// \return Index of newly added tag
+    int addTag(const std::string& name);
+
+    /// \brief Remove a tag at current level
+    /// \param name Tag name to remove
+    /// \param which Index if multiple tags with same name (default 0)
+    /// \return true if successful
+    bool removeTag(const std::string& name, int which = 0);
+
+    // Attributes
+    /// \brief Get attribute value
+    /// \param tag Tag name
+    /// \param attribute Attribute name
+    /// \param defaultValue Default value if attribute doesn't exist
+    /// \param which Index if multiple tags with same name (default 0)
+    /// \return Attribute value as string
+    std::string getAttribute(const std::string& tag, const std::string& attribute,
+                            const std::string& defaultValue, int which = 0) const;
+
+    /// \brief Set attribute value
+    /// \param tag Tag name
+    /// \param attribute Attribute name
+    /// \param value Attribute value
+    /// \param which Index if multiple tags with same name (default 0)
+    /// \return true if successful
+    bool setAttribute(const std::string& tag, const std::string& attribute,
+                     const std::string& value, int which = 0);
 
 private:
-    pugi::xml_document doc_;
-    std::vector<std::string> currentPath_;
-
-    /// Get current node based on path
-    pugi::xml_node getCurrentNode() const {
-        pugi::xml_node node = doc_.root();
-        for (const auto& tag : currentPath_) {
-            node = node.child(tag.c_str());
-            if (!node) return doc_.root();
-        }
-        return node;
-    }
-
-    /// Non-const version for modification
-    pugi::xml_node getCurrentNode() {
-        pugi::xml_node node = doc_.root();
-        for (const auto& tag : currentPath_) {
-            node = node.child(tag.c_str());
-            if (!node) return doc_.root();
-        }
-        return node;
-    }
-
-    /// Internal set value helper
-    void setValueInternal(const std::string& name, const std::string& value) {
-        pugi::xml_node node = getCurrentNode();
-        pugi::xml_node child = node.child(name.c_str());
-        if (!child) {
-            child = node.append_child(name.c_str());
-        }
-        child.text().set(value.c_str());
-    }
+    class Impl;
+    std::unique_ptr<Impl> impl_;
 };

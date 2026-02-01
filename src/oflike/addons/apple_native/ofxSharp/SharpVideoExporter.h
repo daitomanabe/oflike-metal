@@ -1,192 +1,367 @@
 #pragma once
 
-/// SharpVideoExporter - Video export for Gaussian splatting scenes
-/// Stub implementation with full API
+// SharpVideoExporter - Video export for Gaussian Splatting scenes
+//
+// This class provides high-quality video export of animated Gaussian Splatting scenes
+// using Apple's VideoToolbox framework. Features:
+// - H.265/HEVC encoding (hardware accelerated)
+// - ProRes 422/4444 encoding (professional quality)
+// - Hardware acceleration on Apple Silicon
+// - Progress callbacks for UI feedback
+// - Frame-by-frame rendering from camera paths
+// - Multiple resolution presets (HD, 4K, 8K)
+// - Customizable bitrate and quality settings
+// - Zero-copy texture export via Metal
+//
+// Usage:
+//   Sharp::VideoExporter exporter;
+//   Sharp::VideoExportSettings settings;
+//   settings.codec = Sharp::VideoCodec::H265;
+//   settings.resolution = Sharp::VideoResolution::UHD_4K;
+//   settings.framerate = 60;
+//
+//   exporter.setup(settings);
+//   exporter.setProgressCallback([](float progress) {
+//       std::cout << "Progress: " << (progress * 100) << "%" << std::endl;
+//   });
+//
+//   exporter.beginExport("output.mov");
+//   for (int i = 0; i < totalFrames; i++) {
+//       // Render frame
+//       exporter.addFrame(fbo.getTexture());
+//   }
+//   exporter.endExport();
 
-#include "SharpScene.h"
-#include "SharpCameraPath.h"
 #include <string>
+#include <memory>
 #include <functional>
+
+// Forward declarations
+namespace oflike {
+    class ofTexture;
+    class ofPixels;
+    class ofFbo;
+}
 
 namespace Sharp {
 
-/// Video codec options
+// Forward declarations
+class GaussianCloud;
+class CameraPath;
+class SharpScene;
+
+// ============================================================================
+// Enums
+// ============================================================================
+
+/// Video codec type
 enum class VideoCodec {
-    H264,
-    H265,
-    ProRes422,
-    ProRes4444
+    H264,           ///< H.264/AVC (standard quality, wide compatibility)
+    H265,           ///< H.265/HEVC (better compression, modern)
+    ProRes422,      ///< Apple ProRes 422 (professional quality)
+    ProRes4444      ///< Apple ProRes 4444 (with alpha channel)
 };
 
 /// Video resolution presets
 enum class VideoResolution {
-    HD_720p,
-    HD_1080p,
-    QHD_1440p,
-    UHD_4K
+    HD_720p,        ///< 1280x720
+    HD_1080p,       ///< 1920x1080
+    QHD_1440p,      ///< 2560x1440
+    UHD_4K,         ///< 3840x2160
+    UHD_5K,         ///< 5120x2880
+    UHD_8K,         ///< 7680x4320
+    Custom          ///< Custom resolution (specify width/height manually)
 };
 
-/// Video quality presets
+/// Video quality preset
 enum class VideoQuality {
-    Low,
-    Medium,
-    High,
-    Lossless
+    Low,            ///< Low quality (smaller file size)
+    Medium,         ///< Medium quality (balanced)
+    High,           ///< High quality (larger file size)
+    Lossless        ///< Lossless quality (ProRes only, very large)
 };
+
+/// Export status
+enum class ExportStatus {
+    Idle,           ///< Not exporting
+    Preparing,      ///< Preparing export
+    Encoding,       ///< Encoding frames
+    Finalizing,     ///< Finalizing video file
+    Completed,      ///< Export completed successfully
+    Cancelled,      ///< Export cancelled by user
+    Error           ///< Error occurred
+};
+
+// ============================================================================
+// Settings Structure
+// ============================================================================
 
 /// Video export settings
 struct VideoExportSettings {
-    VideoCodec codec = VideoCodec::H265;
+    // Resolution
     VideoResolution resolution = VideoResolution::HD_1080p;
+    size_t customWidth = 1920;      ///< Used when resolution = Custom
+    size_t customHeight = 1080;     ///< Used when resolution = Custom
+
+    // Codec
+    VideoCodec codec = VideoCodec::H265;
+
+    // Quality
     VideoQuality quality = VideoQuality::High;
+    float customBitrate = 0.0f;     ///< Mbps, 0 = auto based on quality
+
+    // Frame rate
     int framerate = 30;
+
+    // Hardware acceleration
     bool useHardwareAcceleration = true;
 
-    // Legacy width/height (computed from resolution)
-    int width = 1920;
-    int height = 1080;
-    float duration = 10.0f;
+    // Alpha channel (ProRes4444 only)
+    bool exportAlpha = false;
+
+    // Color space
+    bool useHDR = false;            ///< Use HDR color space (H.265 only)
+
+    VideoExportSettings() = default;
 };
 
-/// Video exporter for Gaussian scenes
+// ============================================================================
+// VideoExporter Class
+// ============================================================================
+
 class VideoExporter {
 public:
-    using ProgressCallback = std::function<void(float, size_t, size_t)>;
+    // ========================================================================
+    // Construction / Destruction
+    // ========================================================================
 
-    VideoExporter() = default;
-    ~VideoExporter() = default;
+    VideoExporter();
+    ~VideoExporter();
 
-    /// Setup exporter with settings
-    bool setup(const VideoExportSettings& settings) {
-        settings_ = settings;
-        lastError_.clear();
-        return true;
-    }
+    // Move semantics
+    VideoExporter(VideoExporter&& other) noexcept;
+    VideoExporter& operator=(VideoExporter&& other) noexcept;
 
-    /// Set video settings
-    void setSettings(const VideoExportSettings& settings) {
-        settings_ = settings;
-    }
+    // Disable copy
+    VideoExporter(const VideoExporter&) = delete;
+    VideoExporter& operator=(const VideoExporter&) = delete;
 
-    /// Get current settings
-    const VideoExportSettings& getSettings() const { return settings_; }
+    // ========================================================================
+    // Setup / Configuration
+    // ========================================================================
 
-    /// Set the scene to render
-    void setScene(std::shared_ptr<SharpScene> scene) {
-        scene_ = scene;
-    }
+    /**
+     * Setup exporter with settings.
+     * Call this before beginExport().
+     * @param settings Export settings
+     * @return true if setup successful
+     */
+    bool setup(const VideoExportSettings& settings);
 
-    /// Set the camera path
-    void setCameraPath(std::shared_ptr<SharpCameraPath> path) {
-        cameraPath_ = path;
-    }
+    /**
+     * Get current settings.
+     */
+    VideoExportSettings getSettings() const;
 
-    /// Set progress callback
-    void setProgressCallback(ProgressCallback callback) {
-        progressCallback_ = callback;
-    }
+    /**
+     * Check if hardware acceleration is available for the current codec.
+     */
+    bool isHardwareAccelerationAvailable() const;
 
-    /// Set expected total frames
-    void setExpectedTotalFrames(size_t frames) {
-        totalFrames_ = frames;
-    }
+    /**
+     * Get maximum supported resolution for current codec.
+     */
+    VideoResolution getMaxSupportedResolution() const;
 
-    /// Export scene with camera path (convenience method)
-    bool exportScene(SharpScene& scene, SharpCameraPath& cameraPath,
-                     const std::string& filepath, const VideoExportSettings& settings) {
-        (void)scene;
-        (void)cameraPath;
-        (void)filepath;
-        (void)settings;
+    // ========================================================================
+    // Export Control
+    // ========================================================================
 
-        // Stub: simulate progress
-        if (progressCallback_) {
-            for (size_t i = 0; i <= totalFrames_; ++i) {
-                float progress = (float)i / totalFrames_;
-                progressCallback_(progress, i, totalFrames_);
-                encodedFrames_ = i;
-                progress_ = progress;
-            }
-        }
-        return true;
-    }
+    /**
+     * Begin video export session.
+     * @param outputPath Output file path (.mov, .mp4)
+     * @return true if export started successfully
+     */
+    bool beginExport(const std::string& outputPath);
 
-    /// Start async export to file
-    void exportAsync(const std::string& filepath,
-                     std::function<void(float)> progressCallback,
-                     std::function<void(bool)> completionCallback) {
-        (void)filepath;
+    /**
+     * Add a frame to the video.
+     * Call this repeatedly for each frame during export.
+     * @param texture Source texture to encode
+     * @return true if frame added successfully
+     */
+    bool addFrame(const oflike::ofTexture& texture);
 
-        if (progressCallback) {
-            progressCallback(0.0f);
-            progressCallback(0.5f);
-            progressCallback(1.0f);
-        }
-        if (completionCallback) {
-            completionCallback(true);
-        }
-    }
+    /**
+     * Add a frame from pixels.
+     * @param pixels Source pixels to encode
+     * @return true if frame added successfully
+     */
+    bool addFrame(const oflike::ofPixels& pixels);
 
-    /// Check if export is in progress
-    bool isExporting() const { return exporting_; }
+    /**
+     * End export session and finalize video file.
+     * This may take some time as the video is finalized.
+     * @return true if export completed successfully
+     */
+    bool endExport();
 
-    /// Get current progress [0,1]
-    float getProgress() const { return progress_; }
+    /**
+     * Cancel ongoing export.
+     * Aborts export and deletes incomplete file.
+     */
+    void cancelExport();
 
-    /// Get encoded frame count
-    size_t getEncodedFrameCount() const { return encodedFrames_; }
+    /**
+     * Check if currently exporting.
+     */
+    bool isExporting() const;
 
-    /// Get encoding speed in fps
-    float getEncodingSpeed() const { return 30.0f; }
+    /**
+     * Get current export status.
+     */
+    ExportStatus getStatus() const;
 
-    /// Get estimated time remaining in seconds
-    float getEstimatedTimeRemaining() const {
-        if (progress_ <= 0) return 0;
-        float elapsed = 1.0f; // stub
-        return elapsed * (1.0f - progress_) / progress_;
-    }
+    // ========================================================================
+    // Progress Monitoring
+    // ========================================================================
 
-    /// Get estimated file size in bytes
-    size_t getEstimatedFileSize() const {
-        return totalFrames_ * 50000; // ~50KB per frame estimate
-    }
+    /// Progress callback function type
+    /// @param progress Normalized progress (0.0 - 1.0)
+    /// @param frameIndex Current frame index
+    /// @param totalFrames Total frames (if known, 0 if unknown)
+    using ProgressCallback = std::function<void(float progress, size_t frameIndex, size_t totalFrames)>;
 
-    /// Get last error message
-    const std::string& getLastError() const { return lastError_; }
+    /**
+     * Set progress callback.
+     * Called periodically during export with progress updates.
+     * @param callback Callback function (called on encoding thread)
+     */
+    void setProgressCallback(ProgressCallback callback);
 
-    /// Cancel export
-    void cancelExport() { cancelled_ = true; }
-    void cancel() { cancelled_ = true; }
+    /**
+     * Get current progress (0.0 - 1.0).
+     * Returns 0.0 if not exporting or totalFrames unknown.
+     */
+    float getProgress() const;
 
-    /// Get file extension for codec
-    static std::string getFileExtension(VideoCodec codec) {
-        switch (codec) {
-            case VideoCodec::H264:
-            case VideoCodec::H265:
-                return ".mp4";
-            case VideoCodec::ProRes422:
-            case VideoCodec::ProRes4444:
-                return ".mov";
-        }
-        return ".mp4";
-    }
+    /**
+     * Get number of frames encoded so far.
+     */
+    size_t getEncodedFrameCount() const;
+
+    /**
+     * Set expected total frames for progress calculation.
+     * Optional - improves progress accuracy if known in advance.
+     * @param totalFrames Total number of frames to encode
+     */
+    void setExpectedTotalFrames(size_t totalFrames);
+
+    // ========================================================================
+    // Convenience Methods - Scene Export
+    // ========================================================================
+
+    /**
+     * Export a Gaussian Splatting scene with camera animation.
+     * This is a convenience method that handles the entire export process.
+     * @param scene Scene to render
+     * @param cameraPath Camera animation path
+     * @param outputPath Output file path
+     * @param settings Export settings
+     * @return true if export completed successfully
+     */
+    bool exportScene(const SharpScene& scene,
+                     const CameraPath& cameraPath,
+                     const std::string& outputPath,
+                     const VideoExportSettings& settings);
+
+    /**
+     * Export a single Gaussian cloud with camera animation.
+     * @param cloud Gaussian cloud to render
+     * @param cameraPath Camera animation path
+     * @param outputPath Output file path
+     * @param settings Export settings
+     * @return true if export completed successfully
+     */
+    bool exportCloud(const GaussianCloud& cloud,
+                     const CameraPath& cameraPath,
+                     const std::string& outputPath,
+                     const VideoExportSettings& settings);
+
+    // ========================================================================
+    // Error Handling
+    // ========================================================================
+
+    /**
+     * Get last error message.
+     */
+    std::string getLastError() const;
+
+    /**
+     * Check if an error occurred.
+     */
+    bool hasError() const;
+
+    // ========================================================================
+    // Statistics
+    // ========================================================================
+
+    /**
+     * Get estimated file size in bytes (updated during export).
+     */
+    size_t getEstimatedFileSize() const;
+
+    /**
+     * Get current encoding speed (frames per second).
+     */
+    float getEncodingSpeed() const;
+
+    /**
+     * Get estimated time remaining in seconds.
+     * Returns 0.0 if unknown.
+     */
+    float getEstimatedTimeRemaining() const;
+
+    /**
+     * Get elapsed time since export started (seconds).
+     */
+    float getElapsedTime() const;
+
+    // ========================================================================
+    // Utility
+    // ========================================================================
+
+    /**
+     * Get resolution dimensions for a preset.
+     * @param resolution Resolution preset
+     * @param outWidth Output width
+     * @param outHeight Output height
+     */
+    static void getResolutionDimensions(VideoResolution resolution,
+                                       size_t& outWidth,
+                                       size_t& outHeight);
+
+    /**
+     * Get string name for codec.
+     */
+    static std::string getCodecName(VideoCodec codec);
+
+    /**
+     * Get file extension for codec.
+     */
+    static std::string getFileExtension(VideoCodec codec);
+
+    /**
+     * Get recommended bitrate in Mbps for resolution and quality.
+     */
+    static float getRecommendedBitrate(VideoResolution resolution,
+                                      VideoQuality quality,
+                                      VideoCodec codec);
 
 private:
-    VideoExportSettings settings_;
-    std::shared_ptr<SharpScene> scene_;
-    std::shared_ptr<SharpCameraPath> cameraPath_;
-    ProgressCallback progressCallback_;
-    bool exporting_ = false;
-    float progress_ = 0.0f;
-    bool cancelled_ = false;
-    size_t encodedFrames_ = 0;
-    size_t totalFrames_ = 0;
-    std::string lastError_;
+    // pImpl pattern to hide VideoToolbox/Objective-C++ implementation
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
 };
 
 } // namespace Sharp
-
-namespace oflike {
-    using SharpVideoExportSettings = Sharp::VideoExportSettings;
-    using SharpVideoExporter = Sharp::VideoExporter;
-}

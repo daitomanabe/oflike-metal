@@ -1,131 +1,373 @@
 #pragma once
 
-/// SharpCameraPath - Animated camera path for video export
-/// Stub implementation
+// SharpCameraPath - Camera path animation for Gaussian Splatting scenes
+//
+// This class provides camera path animation with multiple interpolation modes for
+// creating cinematic camera movements through 3D Gaussian Splatting scenes. Features:
+// - Orbit: Circular motion around a target point
+// - Dolly: Linear motion along a path
+// - Spiral: Helical motion combining orbit and vertical movement
+// - Keyframe: Custom animation with spline interpolation
+// - Smooth interpolation (Catmull-Rom, Bezier)
+// - Time-based or frame-based playback
+// - Camera orientation control (lookAt target)
+//
+// Usage:
+//   Sharp::CameraPath path;
+//   path.setOrbitPath(center, radius, duration);
+//   path.update(deltaTime);
+//   path.applyToCamera(camera);
+//
+// or with keyframes:
+//   path.addKeyframe(0.0f, position1, target1);
+//   path.addKeyframe(2.0f, position2, target2);
+//   path.addKeyframe(4.0f, position3, target3);
+//   path.setInterpolationMode(Sharp::InterpolationMode::CatmullRom);
+//   path.play();
 
-#include "oflike/math/ofVec3f.h"
-#include "oflike/3d/ofEasyCam.h"
+#include "math/Types.h"
 #include <vector>
-#include <simd/simd.h>
+#include <memory>
+
+// Forward declarations
+namespace oflike {
+    class ofCamera;
+    class ofVec3f;
+}
 
 namespace Sharp {
 
-/// Playback mode for camera path
+// ============================================================================
+// Enums
+// ============================================================================
+
+/// Path type
+enum class PathType {
+    Orbit,      ///< Circular orbit around a point
+    Dolly,      ///< Linear dolly along control points
+    Spiral,     ///< Helical spiral path
+    Keyframe    ///< Custom keyframe animation
+};
+
+/// Interpolation mode for keyframe animation
+enum class InterpolationMode {
+    Linear,      ///< Linear interpolation
+    CatmullRom,  ///< Smooth Catmull-Rom spline
+    Bezier       ///< Cubic Bezier curves
+};
+
+/// Playback mode
 enum class PlaybackMode {
-    Once,
-    Loop,
-    PingPong
+    Once,        ///< Play once and stop
+    Loop,        ///< Loop continuously
+    PingPong     ///< Play forward then backward
 };
 
-/// Keyframe for camera animation
-struct SharpCameraKeyframe {
-    simd_float3 position = {0, 0, 5};
-    simd_float3 target = {0, 0, 0};
-    float time = 0.0f;
+// ============================================================================
+// Keyframe Structure
+// ============================================================================
+
+/// Camera keyframe
+struct CameraKeyframe {
+    float time;                    ///< Time in seconds
+    oflike::float3 position;       ///< Camera position
+    oflike::float3 target;         ///< LookAt target position
+    float fov;                     ///< Field of view (degrees)
+
+    CameraKeyframe()
+        : time(0.0f)
+        , position{0.0f, 0.0f, 0.0f}
+        , target{0.0f, 0.0f, -1.0f}
+        , fov(60.0f)
+    {}
+
+    CameraKeyframe(float t, const oflike::float3& pos, const oflike::float3& tgt, float f = 60.0f)
+        : time(t)
+        , position(pos)
+        , target(tgt)
+        , fov(f)
+    {}
 };
 
-/// Animated camera path
-class SharpCameraPath {
+// ============================================================================
+// CameraPath Class
+// ============================================================================
+
+class CameraPath {
 public:
-    SharpCameraPath() = default;
-    ~SharpCameraPath() = default;
+    // ========================================================================
+    // Construction / Destruction
+    // ========================================================================
 
-    /// Add a keyframe
-    void addKeyframe(const SharpCameraKeyframe& keyframe) {
-        keyframes_.push_back(keyframe);
-    }
+    CameraPath();
+    ~CameraPath();
 
-    /// Get number of keyframes
-    size_t getKeyframeCount() const { return keyframes_.size(); }
+    // Move semantics
+    CameraPath(CameraPath&& other) noexcept;
+    CameraPath& operator=(CameraPath&& other) noexcept;
 
-    /// Clear all keyframes
-    void clear() { keyframes_.clear(); }
+    // Disable copy
+    CameraPath(const CameraPath&) = delete;
+    CameraPath& operator=(const CameraPath&) = delete;
 
-    /// Get total duration
-    float getDuration() const {
-        if (keyframes_.empty()) return duration_;
-        return keyframes_.back().time;
-    }
+    // ========================================================================
+    // Path Configuration
+    // ========================================================================
 
-    /// Set playback mode
-    void setPlaybackMode(PlaybackMode mode) { playbackMode_ = mode; }
+    /**
+     * Configure an orbit path.
+     * @param center Center point to orbit around
+     * @param radius Orbit radius
+     * @param duration Duration in seconds for one complete orbit
+     * @param axis Rotation axis (default: Y-up)
+     * @param startAngle Starting angle in radians (default: 0)
+     */
+    void setOrbitPath(const oflike::float3& center,
+                      float radius,
+                      float duration,
+                      const oflike::float3& axis = {0.0f, 1.0f, 0.0f},
+                      float startAngle = 0.0f);
 
-    /// Get playback mode
-    PlaybackMode getPlaybackMode() const { return playbackMode_; }
+    /**
+     * Configure a dolly path (linear motion through control points).
+     * @param controlPoints Path control points
+     * @param duration Duration in seconds to traverse the entire path
+     * @param closed Whether path is closed (loops back to start)
+     */
+    void setDollyPath(const std::vector<oflike::float3>& controlPoints,
+                      float duration,
+                      bool closed = false);
 
-    /// Setup an orbit path around a center point
-    void setOrbitPath(simd_float3 center, float radius, float duration,
-                      simd_float3 upVector, float startAngle) {
-        keyframes_.clear();
-        duration_ = duration;
+    /**
+     * Configure a spiral path.
+     * @param center Base center point
+     * @param radius Horizontal radius
+     * @param height Vertical height change
+     * @param revolutions Number of complete revolutions
+     * @param duration Duration in seconds
+     * @param axis Rotation axis (default: Y-up)
+     */
+    void setSpiralPath(const oflike::float3& center,
+                       float radius,
+                       float height,
+                       float revolutions,
+                       float duration,
+                       const oflike::float3& axis = {0.0f, 1.0f, 0.0f});
 
-        // Create orbit keyframes
-        int numKeyframes = 60;
-        for (int i = 0; i <= numKeyframes; ++i) {
-            float t = (float)i / numKeyframes;
-            float angle = startAngle + t * 2.0f * M_PI;
+    // ========================================================================
+    // Keyframe Animation
+    // ========================================================================
 
-            SharpCameraKeyframe kf;
-            kf.position = simd_make_float3(
-                center.x + radius * cosf(angle),
-                center.y + upVector.y * 0.5f,
-                center.z + radius * sinf(angle)
-            );
-            kf.target = center;
-            kf.time = t * duration;
-            keyframes_.push_back(kf);
-        }
-    }
+    /**
+     * Add a camera keyframe.
+     * Automatically switches to Keyframe path type.
+     * @param time Time in seconds
+     * @param position Camera position
+     * @param target LookAt target
+     * @param fov Field of view (default: 60)
+     */
+    void addKeyframe(float time,
+                     const oflike::float3& position,
+                     const oflike::float3& target,
+                     float fov = 60.0f);
 
-    /// Evaluate camera at time
-    void evaluate(float time, simd_float3& position, simd_float3& target) const {
-        if (keyframes_.empty()) {
-            position = simd_make_float3(0, 0, 5);
-            target = simd_make_float3(0, 0, 0);
-            return;
-        }
+    /**
+     * Add a camera keyframe (full struct).
+     */
+    void addKeyframe(const CameraKeyframe& keyframe);
 
-        // Find keyframes
-        size_t idx = 0;
-        for (size_t i = 0; i < keyframes_.size() - 1; ++i) {
-            if (time >= keyframes_[i].time && time < keyframes_[i + 1].time) {
-                idx = i;
-                break;
-            }
-        }
+    /**
+     * Clear all keyframes.
+     */
+    void clearKeyframes();
 
-        // Linear interpolation (simple stub)
-        const auto& k0 = keyframes_[idx];
-        const auto& k1 = keyframes_[std::min(idx + 1, keyframes_.size() - 1)];
+    /**
+     * Get number of keyframes.
+     */
+    size_t getKeyframeCount() const;
 
-        float t = 0.0f;
-        if (k1.time > k0.time) {
-            t = (time - k0.time) / (k1.time - k0.time);
-        }
+    /**
+     * Get keyframe at index.
+     */
+    const CameraKeyframe& getKeyframe(size_t index) const;
 
-        position = k0.position + (k1.position - k0.position) * t;
-        target = k0.target + (k1.target - k0.target) * t;
-    }
+    /**
+     * Set keyframe at index.
+     */
+    void setKeyframe(size_t index, const CameraKeyframe& keyframe);
 
-    /// Apply to camera at time
-    void applyToCamera(oflike::ofEasyCam& camera, float time) const {
-        simd_float3 pos, target;
-        evaluate(time, pos, target);
-        camera.setPosition(oflike::ofVec3f(pos.x, pos.y, pos.z));
-        camera.setTarget(oflike::ofVec3f(target.x, target.y, target.z));
-    }
+    /**
+     * Remove keyframe at index.
+     */
+    void removeKeyframe(size_t index);
+
+    /**
+     * Sort keyframes by time (automatically called when needed).
+     */
+    void sortKeyframes();
+
+    // ========================================================================
+    // Interpolation
+    // ========================================================================
+
+    /**
+     * Set interpolation mode (for keyframe animation).
+     */
+    void setInterpolationMode(InterpolationMode mode);
+
+    /**
+     * Get interpolation mode.
+     */
+    InterpolationMode getInterpolationMode() const;
+
+    // ========================================================================
+    // LookAt Target
+    // ========================================================================
+
+    /**
+     * Set fixed lookAt target (applies to orbit, dolly, spiral).
+     * For keyframe animation, use per-keyframe targets instead.
+     */
+    void setLookAtTarget(const oflike::float3& target);
+
+    /**
+     * Get lookAt target.
+     */
+    oflike::float3 getLookAtTarget() const;
+
+    /**
+     * Enable/disable fixed lookAt (if disabled, camera maintains orientation).
+     */
+    void setLookAtEnabled(bool enabled);
+
+    /**
+     * Check if lookAt is enabled.
+     */
+    bool isLookAtEnabled() const;
+
+    // ========================================================================
+    // Playback Control
+    // ========================================================================
+
+    /**
+     * Start playback from the beginning.
+     */
+    void play();
+
+    /**
+     * Pause playback.
+     */
+    void pause();
+
+    /**
+     * Stop playback and reset to beginning.
+     */
+    void stop();
+
+    /**
+     * Check if currently playing.
+     */
+    bool isPlaying() const;
+
+    /**
+     * Set playback mode.
+     */
+    void setPlaybackMode(PlaybackMode mode);
+
+    /**
+     * Get playback mode.
+     */
+    PlaybackMode getPlaybackMode() const;
+
+    /**
+     * Set playback speed multiplier (1.0 = normal speed).
+     */
+    void setSpeed(float speed);
+
+    /**
+     * Get playback speed.
+     */
+    float getSpeed() const;
+
+    // ========================================================================
+    // Time Control
+    // ========================================================================
+
+    /**
+     * Update path animation.
+     * @param deltaTime Time elapsed since last update (seconds)
+     */
+    void update(float deltaTime);
+
+    /**
+     * Set current time directly.
+     * @param time Time in seconds
+     */
+    void setTime(float time);
+
+    /**
+     * Get current time.
+     */
+    float getTime() const;
+
+    /**
+     * Get total duration.
+     */
+    float getDuration() const;
+
+    /**
+     * Get normalized time (0.0 - 1.0).
+     */
+    float getNormalizedTime() const;
+
+    /**
+     * Set normalized time (0.0 - 1.0).
+     */
+    void setNormalizedTime(float t);
+
+    // ========================================================================
+    // Camera Application
+    // ========================================================================
+
+    /**
+     * Apply current path state to a camera.
+     * Updates camera position, orientation, and FOV.
+     */
+    void applyToCamera(oflike::ofCamera& camera) const;
+
+    /**
+     * Get current camera position on the path.
+     */
+    oflike::float3 getPosition() const;
+
+    /**
+     * Get current camera target (lookAt point).
+     */
+    oflike::float3 getTarget() const;
+
+    /**
+     * Get current field of view.
+     */
+    float getFov() const;
+
+    // ========================================================================
+    // Path Info
+    // ========================================================================
+
+    /**
+     * Get current path type.
+     */
+    PathType getPathType() const;
+
+    /**
+     * Check if path is configured.
+     */
+    bool isConfigured() const;
 
 private:
-    std::vector<SharpCameraKeyframe> keyframes_;
-    PlaybackMode playbackMode_ = PlaybackMode::Once;
-    float duration_ = 0.0f;
+    // pImpl pattern to hide implementation details
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
 };
 
-// Type alias
-using CameraPath = SharpCameraPath;
-
 } // namespace Sharp
-
-namespace oflike {
-    using SharpCameraPath = Sharp::SharpCameraPath;
-}

@@ -1,54 +1,67 @@
 #pragma once
 
-/// ofxOscSender - OSC message sender
-/// Compatible with openFrameworks ofxOsc addon
-
 #include "ofxOscMessage.h"
 #include "ofxOscBundle.h"
 #include <string>
 #include <memory>
 
-/// OSC sender using UDP
+/// \brief Sends OSC messages and bundles over UDP.
+///
+/// ofxOscSender allows you to send OSC messages to a remote host/port.
+/// Messages can be sent individually or grouped in bundles.
+///
+/// Example usage:
+/// \code
+/// ofxOscSender sender;
+/// sender.setup("localhost", 12345);
+///
+/// ofxOscMessage msg;
+/// msg.setAddress("/test");
+/// msg.addIntArg(42);
+/// sender.sendMessage(msg);
+/// \endcode
 class ofxOscSender {
 public:
     ofxOscSender();
     ~ofxOscSender();
 
-    // Move semantics
-    ofxOscSender(ofxOscSender&& other) noexcept;
-    ofxOscSender& operator=(ofxOscSender&& other) noexcept;
-
-    // Delete copy
+    // Disable copy (socket management)
     ofxOscSender(const ofxOscSender&) = delete;
     ofxOscSender& operator=(const ofxOscSender&) = delete;
 
-    /// Setup the sender with host and port
-    /// @param host Destination hostname or IP address
-    /// @param port Destination UDP port
-    /// @return true if setup succeeded
-    bool setup(const std::string& host, int port);
+    // Setup
+    /// \brief Set up the sender with destination host and port
+    /// \param hostname Destination hostname or IP address (e.g. "localhost", "192.168.1.100")
+    /// \param port Destination port number (1-65535)
+    /// \return true on success, false on failure
+    bool setup(const std::string& hostname, int port);
 
-    /// Clear the sender
-    void clear();
+    /// \brief Check if the sender is set up and ready
+    bool isSetup() const;
 
-    /// Send a single OSC message
-    /// @param message The message to send
-    void sendMessage(const ofxOscMessage& message);
+    /// \brief Get the current hostname
+    std::string getHostname() const;
 
-    /// Send an OSC bundle (multiple messages)
-    /// @param bundle The bundle to send
-    void sendBundle(const ofxOscBundle& bundle);
+    /// \brief Get the current port
+    int getPort() const;
 
-    /// Get the host
-    const std::string& getHost() const { return host_; }
+    // Send methods
+    /// \brief Send an OSC message
+    /// \param message The message to send
+    /// \param wrapInBundle If true (default), wrap message in a time-tagged bundle
+    /// \return true on success, false on failure
+    bool sendMessage(const ofxOscMessage& message, bool wrapInBundle = true);
 
-    /// Get the port
-    int getPort() const { return port_; }
+    /// \brief Send an OSC bundle
+    /// \param bundle The bundle to send
+    /// \return true on success, false on failure
+    bool sendBundle(const ofxOscBundle& bundle);
+
+    // Shutdown
+    /// \brief Close the socket and clean up
+    void shutdown();
 
 private:
-    struct Impl;
+    class Impl;
     std::unique_ptr<Impl> impl_;
-
-    std::string host_;
-    int port_ = 0;
 };

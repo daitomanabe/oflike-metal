@@ -1,75 +1,66 @@
 #pragma once
 
-/// ofxNeuralEngine - Core ML integration with Neural Engine support
-/// Stub implementation
+// ofxNeuralEngine - Machine Learning and Computer Vision with Core ML and Vision
+//
+// This addon provides easy-to-use interfaces for:
+// - Image Classification (Phase 26.1) ✅
+// - Pose Estimation (Phase 26.2) ✅
+// - Depth Estimation (Phase 26.3) ✅
+// - Style Transfer (Phase 26.4) ✅
+// - Person Segmentation (Phase 26.5) ✅
+// - Generic Core ML Models (Phase 26.6) ✅
+//
+// All powered by Apple's Core ML and Vision frameworks with Neural Engine acceleration.
+//
+// Example usage:
+//   #include "ofxNeuralEngine.h"
+//
+//   // Image classification
+//   ofxNeuralEngine::ImageClassifier classifier;
+//   classifier.load("MobileNetV3.mlmodelc");
+//   auto results = classifier.classify(myImage);
+//
+//   // Pose estimation
+//   ofxNeuralEngine::PoseEstimator poseEstimator;
+//   poseEstimator.setup();
+//   auto poses = poseEstimator.estimate(myImage);
+//   poseEstimator.drawSkeletons(poses, width, height);
+//
+//   // Depth estimation
+//   ofxNeuralEngine::DepthEstimator depthEstimator;
+//   depthEstimator.load("DepthAnything.mlmodelc");
+//   ofPixels depthMap = depthEstimator.estimate(myImage);
+//
+//   // Style transfer
+//   ofxNeuralEngine::StyleTransfer styleTransfer;
+//   styleTransfer.load("CandyStyle.mlmodelc");
+//   ofPixels stylized = styleTransfer.transfer(myImage);
+//
+//   // Generic model (any Core ML model)
+//   ofxNeuralEngine::GenericModel model;
+//   model.load("MyModel.mlmodelc");
+//   model.setInput("image", myImage);
+//   model.setInput("threshold", 0.5f);
+//   model.predict();
+//   auto output = model.getOutputArray("scores");
 
-#include "oflike/image/ofPixels.h"
-#include <string>
-#include <vector>
+// Core ML Image Classification
+#include "ImageClassifier.h"
 
-namespace oflike {
-namespace NeuralEngine {
+// Vision Pose Estimation
+#include "PoseEstimator.h"
 
-/// Classification result
-struct ClassificationResult {
-    std::string label;
-    float confidence = 0.0f;
-};
+// Core ML Depth Estimation
+#include "DepthEstimator.h"
 
-/// Image classifier using Core ML
-class ImageClassifier {
-public:
-    ImageClassifier() = default;
-    ~ImageClassifier() = default;
+// Core ML Style Transfer
+#include "StyleTransfer.h"
 
-    /// Load Core ML model
-    /// @param modelPath Path to .mlmodelc directory
-    /// @return true if loaded successfully
-    bool load(const std::string& modelPath) {
-        (void)modelPath;
-        // Stub: model loading would use Core ML APIs
-        loaded_ = false;  // Return false since we don't have actual model
-        return loaded_;
-    }
+// Vision Person Segmentation
+#include "PersonSegmentation.h"
 
-    /// Check if model is loaded
-    bool isLoaded() const { return loaded_; }
+// Generic Core ML Model
+#include "GenericModel.h"
 
-    /// Check if Neural Engine is supported
-    bool isNeuralEngineSupported() const { return true; }
-
-    /// Classify an image
-    /// @param pixels Input image
-    /// @param topK Number of top results to return
-    /// @return Classification results sorted by confidence
-    std::vector<ClassificationResult> classify(const ofPixels& pixels, int topK = 5) {
-        (void)pixels;
-        std::vector<ClassificationResult> results;
-
-        if (!loaded_) {
-            return results;
-        }
-
-        // Stub: return mock results
-        for (int i = 0; i < topK; ++i) {
-            ClassificationResult result;
-            result.label = "class_" + std::to_string(i);
-            result.confidence = 1.0f / (i + 1);
-            results.push_back(result);
-        }
-
-        return results;
-    }
-
-    /// Get input image size expected by model
-    int getInputWidth() const { return inputWidth_; }
-    int getInputHeight() const { return inputHeight_; }
-
-private:
-    bool loaded_ = false;
-    int inputWidth_ = 224;
-    int inputHeight_ = 224;
-};
-
-} // namespace NeuralEngine
-} // namespace oflike
+// Convenience namespace alias
+namespace ofxNeuralEngine = NeuralEngine;

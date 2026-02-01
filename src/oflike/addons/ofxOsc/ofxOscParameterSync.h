@@ -1,60 +1,60 @@
 #pragma once
 
-/// ofxOscParameterSync - Bidirectional OSC parameter synchronization
-/// Compatible with openFrameworks ofxOscParameterSync API
+// ofxOscParameterSync - Bidirectional OSC parameter synchronization
+// Automatically syncs ofParameter values via OSC
 
 #include "ofxOscSender.h"
 #include "ofxOscReceiver.h"
-#include "../../types/ofParameter.h"
-#include <string>
-#include <map>
+#include "../../../oflike/types/ofParameter.h"
 #include <memory>
+#include <string>
 
-/// OSC Parameter Sync for bidirectional parameter synchronization
+/// Bidirectional OSC parameter synchronization
 class ofxOscParameterSync {
 public:
-    ofxOscParameterSync() = default;
+    ofxOscParameterSync();
     ~ofxOscParameterSync();
 
-    /// Setup the sync with send and receive ports
-    /// @param host Host to send to
-    /// @param sendPort Port to send on
-    /// @param receivePort Port to receive on
-    /// @return true if setup succeeded
-    bool setup(const std::string& host, int sendPort, int receivePort);
+    /// Setup with send and receive ports
+    /// @param sendHost Host to send OSC messages to
+    /// @param sendPort Port to send OSC messages to
+    /// @param receivePort Port to receive OSC messages on
+    void setup(const std::string& sendHost, int sendPort, int receivePort);
 
-    /// Add a float parameter with OSC address
-    void add(ofParameter<float>& param, const std::string& address);
+    /// Setup sender only (one-way sync)
+    void setupSender(const std::string& sendHost, int sendPort);
 
-    /// Add an int parameter with OSC address
-    void add(ofParameter<int>& param, const std::string& address);
+    /// Setup receiver only (one-way sync)
+    void setupReceiver(int receivePort);
 
-    /// Add a bool parameter with OSC address
-    void add(ofParameter<bool>& param, const std::string& address);
+    /// Add parameter to sync
+    /// @param param Parameter to synchronize
+    /// @param oscAddress OSC address (e.g., "/params/volume")
+    template<typename T>
+    void add(ofParameter<T>& param, const std::string& oscAddress);
 
-    /// Update - process incoming OSC messages
+    /// Add parameter group to sync
+    /// @param group Parameter group to synchronize
+    /// @param oscAddressPrefix OSC address prefix (e.g., "/params")
+    void add(ofParameterGroup& group, const std::string& oscAddressPrefix);
+
+    /// Update - call this in your update() loop
+    /// Processes incoming OSC messages and sends outgoing changes
     void update();
 
-    /// Send all parameters
+    /// Send all parameter values immediately
     void sendAll();
 
-    /// Send a specific parameter
-    void send(const std::string& address);
+    /// Enable/disable automatic sending on parameter change
+    void setAutoSend(bool autoSend);
+
+    /// Enable/disable automatic receiving
+    void setAutoReceive(bool autoReceive);
+
+    /// Clear all synced parameters
+    void clear();
 
 private:
-    struct ParameterBinding {
-        std::string address;
-        std::string type;  // "float", "int", "bool"
-        ofParameter<float>* floatParam = nullptr;
-        ofParameter<int>* intParam = nullptr;
-        ofParameter<bool>* boolParam = nullptr;
-    };
-
-    void sendParameter(const ParameterBinding& binding);
-    void processMessage(const ofxOscMessage& msg);
-
-    ofxOscSender sender_;
-    ofxOscReceiver receiver_;
-    std::map<std::string, ParameterBinding> bindings_;
-    bool running_ = false;
+    class Impl;
+    std::unique_ptr<Impl> impl_;
 };
