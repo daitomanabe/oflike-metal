@@ -21,6 +21,10 @@ public:
     float time = 0.0f;
     float waveOffset = 0.0f;
 
+    // Debug info
+    size_t lastVertexCount = 0;
+    size_t lastDrawCalls = 0;
+
     void setup() override;
     void update() override;
     void draw() override;

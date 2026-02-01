@@ -1,5 +1,7 @@
 #include "TypographyApp.h"
 #include <cmath>
+#include <core/Context.h>
+#include <render/DrawList.h>
 
 void TypographyApp::setup() {
     ofSetFrameRate(60);
@@ -42,6 +44,40 @@ void TypographyApp::draw() {
     y += 60;
     ofSetColor(100, 255, 100);
     monoFont.drawString("Monospace font", x, y);
+
+    // Get vertex count before drawing debug info
+    auto& drawList = Context::instance().getDrawList();
+    size_t currentVertexCount = drawList.getVertex2DCount();
+    size_t commandCount = drawList.getCommandCount();
+
+    // Draw minimal debug info using bitmap string (low vertex cost)
+    float debugX = ofGetWidth() - 280;
+    float debugY = 20;
+
+    ofSetColor(255, 255, 100);
+    ofDrawBitmapString("=== Debug Info ===", debugX, debugY);
+    debugY += 15;
+
+    ofSetColor(200, 200, 200);
+    ofDrawBitmapString("FPS: " + ofToString(ofGetFrameRate(), 1), debugX, debugY);
+    debugY += 12;
+
+    ofDrawBitmapString("2D Vertices: " + ofToString(currentVertexCount), debugX, debugY);
+    debugY += 12;
+
+    ofDrawBitmapString("Draw Commands: " + ofToString(commandCount), debugX, debugY);
+    debugY += 12;
+
+    float usage = (float)currentVertexCount / 262144.0f * 100.0f;
+    ofDrawBitmapString("Buffer Usage: " + ofToString(usage, 1) + "%", debugX, debugY);
+    debugY += 15;
+
+    ofSetColor(150, 150, 150);
+    ofDrawBitmapString("Vector font rendering", debugX, debugY);
+
+    // Store for next frame comparison
+    lastVertexCount = currentVertexCount;
+    lastDrawCalls = commandCount;
 }
 
 void TypographyApp::keyPressed(int key) {
