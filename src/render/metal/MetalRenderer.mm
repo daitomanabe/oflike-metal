@@ -18,9 +18,9 @@ namespace metal {
 // ============================================================================
 
 constexpr uint32_t kMaxFramesInFlight = 3;  // Triple buffering
-constexpr uint32_t kMaxVertices2D = 65536;   // Max 2D vertices per frame
-constexpr uint32_t kMaxVertices3D = 32768;   // Max 3D vertices per frame
-constexpr uint32_t kMaxIndices = 98304;      // Max indices per frame
+constexpr uint32_t kMaxVertices2D = 262144;  // Max 2D vertices per frame (increased for vector font rendering)
+constexpr uint32_t kMaxVertices3D = 65536;   // Max 3D vertices per frame
+constexpr uint32_t kMaxIndices = 393216;     // Max indices per frame
 
 namespace {
 bool isMetalDebugEnabled() {

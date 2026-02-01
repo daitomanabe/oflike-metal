@@ -37,7 +37,13 @@ public:
         , bAllocated_(false) {}
 
     /// \brief Copy constructor
-    ofPixels_(const ofPixels_& mom) {
+    ofPixels_(const ofPixels_& mom)
+        : pixels_(nullptr)
+        , width_(0)
+        , height_(0)
+        , channels_(0)
+        , pixelsOwner_(true)
+        , bAllocated_(false) {
         copyFrom(mom);
     }
 
