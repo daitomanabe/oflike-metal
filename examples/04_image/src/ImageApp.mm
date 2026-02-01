@@ -4,6 +4,10 @@
 
 void ImageApp::setup() {
     ofSetFrameRate(60);
+
+    // Load debug font
+    debugFont.load("Helvetica", 18);
+
     createTestImage();
     createTintedImage();
     createGrayscaleImage();
@@ -19,10 +23,18 @@ void ImageApp::draw() {
     ofBackground(40, 40, 45);
 
     float x = 50;
-    float y = 100;
+    float y = 150;
+
+    // Draw mode description at top
+    std::string modeTitle;
+    std::string modeDesc;
+    std::string expectedBehavior;
 
     switch (mode) {
         case 0:
+            modeTitle = "Mode 0: Original Image";
+            modeDesc = "512x512 gradient pattern (center=bright, edges=dark)";
+            expectedBehavior = "Shows: Colorful gradient circle pattern";
             if (originalImage.isAllocated()) {
                 ofSetColor(255);
                 originalImage.draw(x, y);
@@ -30,6 +42,9 @@ void ImageApp::draw() {
             break;
 
         case 1:
+            modeTitle = "Mode 1: Tinted Image";
+            modeDesc = "Red/Purple tint applied (R*1.2, G*0.7, B*1.1)";
+            expectedBehavior = "Shows: Same pattern with purple/magenta tint";
             if (tintedImage.isAllocated()) {
                 ofSetColor(255);
                 tintedImage.draw(x, y);
@@ -37,6 +52,9 @@ void ImageApp::draw() {
             break;
 
         case 2:
+            modeTitle = "Mode 2: Grayscale Image";
+            modeDesc = "Converted to grayscale (luminance formula)";
+            expectedBehavior = "Shows: Black and white version of gradient";
             if (grayscaleImage.isAllocated()) {
                 ofSetColor(255);
                 grayscaleImage.draw(x, y);
@@ -44,6 +62,9 @@ void ImageApp::draw() {
             break;
 
         case 3:
+            modeTitle = "Mode 3: Cropped Image";
+            modeDesc = "Center 256x256 region extracted";
+            expectedBehavior = "Shows: Smaller image (center portion only)";
             if (croppedImage.isAllocated()) {
                 ofSetColor(255);
                 croppedImage.draw(x, y);
@@ -51,6 +72,9 @@ void ImageApp::draw() {
             break;
 
         case 4:
+            modeTitle = "Mode 4: Resized Image";
+            modeDesc = "Downscaled to 256x256";
+            expectedBehavior = "Shows: Smaller version of full gradient";
             if (resizedImage.isAllocated()) {
                 ofSetColor(255);
                 resizedImage.draw(x, y);
@@ -58,13 +82,30 @@ void ImageApp::draw() {
             break;
 
         case 5:
+            modeTitle = "Mode 5: Animated Effects";
+            modeDesc = "Rotation, scaling, color pulsing animation";
+            expectedBehavior = "Shows: Image rotating and pulsing";
             drawImageWithEffects(x, y);
             break;
     }
 
-    // Mode indicator
-    ofSetColor(255);
-    ofDrawBitmapString("Mode: " + std::to_string(mode) + " (Press SPACE to change)", 20, 30);
+    // Draw debug info panel at top
+    ofSetColor(255, 255, 100);
+    if (debugFont.isLoaded()) {
+        debugFont.drawString(modeTitle, 20, 30);
+        ofSetColor(200, 200, 200);
+        debugFont.drawString(modeDesc, 20, 55);
+        ofSetColor(100, 255, 100);
+        debugFont.drawString(expectedBehavior, 20, 80);
+        ofSetColor(180, 180, 180);
+        debugFont.drawString("Press SPACE to change mode (0->1->2->3->4->5->0...)", 20, 110);
+    } else {
+        // Fallback to bitmap string
+        ofDrawBitmapString(modeTitle, 20, 30);
+        ofDrawBitmapString(modeDesc, 20, 50);
+        ofDrawBitmapString(expectedBehavior, 20, 70);
+        ofDrawBitmapString("Press SPACE to change mode", 20, 90);
+    }
 }
 
 void ImageApp::keyPressed(int key) {
@@ -106,10 +147,16 @@ void ImageApp::createTestImage() {
 void ImageApp::createTintedImage() {
     ofPixels pixels = originalImage.getPixels();
 
-    for (size_t i = 0; i < pixels.size(); i += 3) {
-        pixels[i + 0] = static_cast<unsigned char>(pixels[i + 0] * 1.2f);
-        pixels[i + 1] = static_cast<unsigned char>(pixels[i + 1] * 0.7f);
-        pixels[i + 2] = static_cast<unsigned char>(pixels[i + 2] * 1.1f);
+    // Use getColor/setColor for correct pixel access regardless of channel count
+    for (int y = 0; y < pixels.getHeight(); y++) {
+        for (int x = 0; x < pixels.getWidth(); x++) {
+            ofColor color = pixels.getColor(x, y);
+            // Apply tint: boost red, reduce green, slightly boost blue
+            color.r = static_cast<unsigned char>(std::min(255.0f, color.r * 1.2f));
+            color.g = static_cast<unsigned char>(color.g * 0.7f);
+            color.b = static_cast<unsigned char>(std::min(255.0f, color.b * 1.1f));
+            pixels.setColor(x, y, color);
+        }
     }
 
     tintedImage.setFromPixels(pixels);

@@ -6,6 +6,7 @@
 #include <oflike/ofApp.h>
 #include <oflike/graphics/ofGraphics.h>
 #include <oflike/image/ofImage.h>
+#include <oflike/graphics/ofTrueTypeFont.h>
 #include <oflike/utils/ofUtils.h>
 
 using namespace oflike;
@@ -20,6 +21,7 @@ public:
 
     int mode = 0;
     float time = 0.0f;
+    ofTrueTypeFont debugFont;
 
     void setup() override;
     void update() override;
