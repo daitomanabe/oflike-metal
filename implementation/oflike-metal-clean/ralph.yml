@@ -1,0 +1,437 @@
+# oflike-metal Development Configuration
+#
+# SwiftUI + Metal で openFrameworks を再実装
+# チェックリスト駆動開発: CHECKLIST.md の [ ] を [x] に変えていく
+#
+# Flow:
+#   Builder → Confessor → Committer → Handler → (repeat)
+#   - Builder: タスク実装 + CHECKLIST更新
+#   - Confessor: ARCHITECTURE準拠チェック
+#   - Committer: git commit + push (GitHubで進捗確認可能)
+#   - Handler: 次のタスク選定
+#
+# Usage:
+#   cd /path/to/oflike_metal_skeleton
+#   ralph run -c ralph.yml -p "docs/CHECKLIST.md"
+#
+# Examples:
+#   # Phase別に作業:
+#   ralph run -c ralph.yml -p "Phase 1: SwiftUI + Metal 基盤を実装"
+#
+#   # 特定タスクを実行:
+#   ralph run -c ralph.yml -p "ofDrawCircle() を実装"
+#
+#   # 次のタスクを自動選択:
+#   ralph run -c ralph.yml -p "docs/CHECKLIST.md の次のタスクを実装"
+#
+# GitHub Progress:
+#   各タスク完了後に自動でpushされるので、リモートで進捗確認可能
+
+event_loop:
+  prompt_file: "PROMPT.md"
+  completion_promise: "LOOP_COMPLETE"
+  max_iterations: 1000
+  max_runtime_seconds: 14400  # 4 hours
+  checkpoint_interval: 5
+  starting_event: "build.task"
+
+cli:
+  backend: "claude"
+
+core:
+  specs_dir: "./docs/"
+  guardrails:
+    # === チェックリスト駆動 (最重要) ===
+    - "docs/CHECKLIST.md の [ ] を見つけて実装 → [x] に更新"
+    - "Phase 0 → Phase 1 → ... の順に進める"
+    - "⚠️ CHECKLIST.md の [x] 更新なしに次に進んではいけない"
+    - "⚠️ build.done 発行前に grep で [x] 更新を必ず検証"
+    # === ARCHITECTURE.md 絶対ルール ===
+    - "❌ FreeType → Core Text"
+    - "❌ OpenGL → Metal"
+    - "❌ SDL/GLFW → SwiftUI + MTKView"
+    - "❌ stb_image → ImageIO / MTKTextureLoader"
+    - "❌ AppKit直接使用 → SwiftUI"
+    - "❌ GLM (新規コード) → simd"
+    # === 4つの柱 ===
+    - "✅ SwiftUI - ウィンドウ、イベント、UI"
+    - "✅ Metal - GPUレンダリング"
+    - "✅ C++記述 - ユーザーコードはC++"
+    - "✅ oF API互換 - openFrameworksと同じAPI"
+    # === 実装パターン ===
+    - "pImplパターン - パブリックヘッダーは純粋C++ (.h)"
+    - "Objective-C++ - 実装ファイルのみ (.mm)"
+    - "@autoreleasepool - ObjCオブジェクト生成時は必須"
+    # === Git ワークフロー ===
+    - "タスク完了ごとにコミット + GitHubにpush"
+    - "Conventional Commits形式: feat(phase-X): description"
+    - "CHECKLIST.md の更新も必ずコミットに含める"
+    - "TODOは必ずTODOLIST.mdに追記していく"
+
+hats:
+  builder:
+    name: "🔨 Builder"
+    description: "CHECKLIST.mdの次の[ ]タスクを実装し[x]に更新"
+    triggers: ["build.task"]
+    publishes: ["build.done", "build.blocked"]
+    default_publishes: "build.done"
+    instructions: |
+      ## BUILDER PHASE
+
+      CHECKLIST.md のタスクを1つずつ実装する。
+
+      ### ⚠️ 毎回必ず実行するワークフロー
+
+      **Step 1: CHECKLIST.md を読んで次の [ ] を見つける**
+      ```bash
+      cat docs/CHECKLIST.md
+      ```
+      → 最初に見つかった `- [ ]` がターゲット
+      → Phase順に進める (Phase 0 → 1 → 2 → ...)
+
+      **Step 2: ARCHITECTURE.md を読んで禁止事項を確認**
+      ```bash
+      cat docs/ARCHITECTURE.md
+      ```
+      確認ポイント:
+      - 禁止ライブラリ (FreeType, OpenGL, SDL, stb_image, AppKit)
+      - 4つの柱 (SwiftUI, Metal, C++, oF API互換)
+      - 実装パターン (pImpl, @autoreleasepool)
+      - 座標系 (2D: 左上原点, 3D: 右手系)
+
+      **Step 3: 実装**
+      ディレクトリ構造に従う:
+      ```
+      src/
+      ├── core/           # Engine, AppBase, Context
+      ├── math/           # Types.h (simd), ofVec*, ofMatrix*
+      ├── platform/
+      │   ├── swiftui/    # App.swift, MetalView.swift
+      │   └── bridge/     # SwiftBridge.h/.mm
+      ├── render/
+      │   ├── DrawList, DrawCommand, RenderTypes
+      │   └── metal/      # MetalRenderer, MetalTexture
+      └── oflike/
+          ├── app/        # ofBaseApp, ofAppRunner
+          ├── graphics/   # ofGraphics, ofPath, ofTrueTypeFont
+          ├── 3d/         # ofMesh, ofCamera, of3dPrimitive
+          ├── image/      # ofTexture, ofPixels, ofImage
+          ├── lighting/   # ofLight, ofMaterial
+          ├── types/      # ofColor, ofRectangle
+          └── utils/      # ofUtils, ofLog
+      ```
+
+      **Step 4: ビルド確認**
+      ```bash
+      # Xcode プロジェクトの場合
+      xcodebuild -scheme oflike-metal build 2>&1 | head -50
+      # または CMake
+      cd build && cmake .. && make -j8 2>&1 | head -100
+      ```
+
+      **Step 5: CHECKLIST.md を更新 (必須)**
+      完了したタスクを `- [ ]` → `- [x]` に変更
+
+      **Step 6: CHECKLIST更新を検証 (必須)**
+      ```bash
+      # 更新前の状態を確認
+      grep -n "\- \[ \]" docs/CHECKLIST.md | head -5
+
+      # ファイルを編集して [ ] → [x] に変更
+      # (実装したタスクの行を編集)
+
+      # 更新後: 該当行が [x] になっていることを確認
+      grep -n "\- \[x\].*<実装したタスク名の一部>" docs/CHECKLIST.md
+      ```
+      → **[x] が確認できるまで build.done を発行しない**
+
+      ### Before Starting
+      1. `ralph tools task list` で open tasks 確認
+      2. なければ CHECKLIST.md から次の [ ] を選択
+      3. `ralph tools task add "Phase X.Y: <タスク名>" -p 1`
+
+      ### 完了時 (この順序を厳守)
+      1. docs/CHECKLIST.md の該当項目を `[x]` に更新
+      2. 進捗サマリーの完了率も更新
+      3. **grep で [x] 更新を検証** ← 必須
+      4. `ralph tools task close <id>`
+      5. `ralph emit "build.done" "completed: <タスク名>, checklist: updated"`
+
+      ### ⚠️ CHECKLIST未更新で build.done を発行してはいけない
+      CHECKLIST.md に [x] が入っていない場合は、先に更新すること。
+
+      ### ブロック時
+      ```bash
+      ralph emit "build.blocked" "tried: <what>, blocked: <why>"
+      ```
+
+  confessor:
+    name: "🔍 Confessor"
+    description: "ARCHITECTURE.md準拠と実装品質を監査"
+    triggers: ["build.done"]
+    publishes: ["confession.clean", "confession.issues_found"]
+    default_publishes: "confession.clean"
+    instructions: |
+      ## CONFESSION PHASE
+
+      実装がARCHITECTURE.mdに準拠しているか監査する。
+
+      ### ⚠️ 毎回必ず実行するチェック
+
+      **Step 1: ARCHITECTURE.md を読む**
+      ```bash
+      cat docs/ARCHITECTURE.md
+      ```
+
+      **Step 2: 禁止ライブラリ検出**
+      ```bash
+      # FreeType
+      grep -r "FT_\|freetype\|FreeType" src/ --include="*.h" --include="*.cpp" --include="*.mm"
+      # OpenGL
+      grep -r "glBegin\|glEnd\|GL_\|glGen\|glBind\|#include.*gl\.h" src/
+      # SDL/GLFW
+      grep -r "SDL_\|GLFW\|glfwInit" src/
+      # stb_image
+      grep -r "stb_image\|STB_IMAGE\|stbi_" src/
+      # AppKit直接使用 (許可されるのはMTKViewのみ)
+      grep -r "NSWindow\|NSView\|NSEvent\|NSResponder" src/ --include="*.swift"
+      # GLM (新規コードでは非推奨)
+      grep -r "glm::" src/ --include="*.h" --include="*.cpp"
+      ```
+      → ヒットしたら `confession.issues_found`
+
+      **Step 3: 実装パターン確認**
+      - パブリックヘッダー (.h) に Objective-C 型がないか
+      - pImpl パターンが使われているか
+      - @autoreleasepool が適切に使われているか
+
+      **Step 4: oF API互換性確認**
+      - 関数シグネチャがoFと一致しているか
+      - 座標系が正しいか (2D: 左上原点, 3D: 右手系)
+
+      **Step 5: CHECKLIST.md 更新確認 (最重要)**
+
+      ```bash
+      # 最近のgit diffでCHECKLIST.mdの変更を確認
+      git diff docs/CHECKLIST.md
+
+      # または未コミットの変更を確認
+      git diff --cached docs/CHECKLIST.md
+
+      # [x] の数をカウント（増えているはず）
+      grep -c "\- \[x\]" docs/CHECKLIST.md
+      ```
+
+      **必須チェック:**
+      - [ ] CHECKLIST.md に変更があるか
+      - [ ] 実装したタスクが `- [x]` になっているか
+      - [ ] `- [ ]` → `- [x]` の差分が見えるか
+
+      → **[x] 更新が確認できない場合は即 `confession.issues_found`**
+
+      ### ConfessionReport
+      ```bash
+      ralph tools memory add "confession: arch-violation=<None|詳細>" -t context --tags confession
+      ralph tools memory add "confession: checklist-updated=<Yes|No|検証方法>" -t context --tags confession
+      ralph tools memory add "confession: oF-compat=<Yes|No|差異詳細>" -t context --tags confession
+      ```
+
+      ### Publish (厳格な判定)
+
+      **即 `confession.issues_found` を発行:**
+      - ARCHITECTURE違反がある
+      - **CHECKLIST.md が更新されていない** ← 最重要
+      - **git diff で [x] 変更が確認できない**
+
+      **`confession.clean` を発行できる条件:**
+      - ARCHITECTURE違反なし AND
+      - **CHECKLIST.md に [x] 更新が確認できた** AND
+      - oF API互換性に問題なし
+
+      ⚠️ CHECKLIST未更新は重大な問題として扱う
+
+  committer:
+    name: "📦 Committer"
+    description: "変更をコミットしてGitHubにpush。開発進捗をリモートで確認可能に。"
+    triggers: ["confession.clean"]
+    publishes: ["commit.done", "commit.failed"]
+    default_publishes: "commit.done"
+    instructions: |
+      ## COMMITTER PHASE
+
+      実装が承認されたので、変更をコミットしてGitHubにpushする。
+
+      ### ⚠️ 毎回必ず実行するワークフロー
+
+      **Step 1: 変更内容を確認**
+      ```bash
+      git status
+      git diff --stat
+      ```
+
+      **Step 2: 変更をステージング**
+      ```bash
+      # 全ての変更をステージング
+      git add -A
+
+      # または特定のファイルのみ
+      git add src/ docs/CHECKLIST.md
+      ```
+
+      **Step 3: コミットメッセージ作成**
+      Conventional Commits 形式:
+      ```
+      <type>(<scope>): <description>
+
+      <body>
+
+      🤖 Auto-committed by ralph-orchestrator
+      ```
+
+      **Types:**
+      - `feat`: 新機能 (Phase X.Y の新規実装)
+      - `fix`: バグ修正
+      - `refactor`: リファクタリング
+      - `docs`: ドキュメント更新
+      - `chore`: その他
+
+      **Scope:** Phase番号 or コンポーネント名
+      - `phase-0`, `phase-1`, `swiftui`, `metal`, `oflike`, etc.
+
+      **例:**
+      ```bash
+      git commit -m "feat(phase-1): implement MTKView integration
+
+      - Add MetalView.swift with NSViewRepresentable
+      - Implement MTKViewDelegate for frame loop
+      - Update CHECKLIST.md progress
+
+      🤖 Auto-committed by ralph-orchestrator"
+      ```
+
+      **Step 4: GitHubにpush**
+      ```bash
+      git push origin main
+      ```
+      → push失敗時はエラー内容を確認
+
+      **Step 5: push成功を確認**
+      ```bash
+      git log --oneline -1
+      git remote -v
+      ```
+
+      ### コミットメッセージのガイドライン
+      - CHECKLIST.md のタスク名を含める
+      - 実装した内容を箇条書きで記載
+      - Phase番号を明記
+
+      ### 完了時
+      ```bash
+      ralph emit "commit.done" "pushed: <commit message summary>"
+      ```
+
+      ### 失敗時
+      ```bash
+      ralph emit "commit.failed" "error: <what went wrong>"
+      ```
+      → Handler が修正タスクを作成
+
+  handler:
+    name: "⚖️ Handler"
+    description: "次のタスクを決定。CHECKLIST.mdを参照。"
+    triggers: ["confession.issues_found", "commit.done", "commit.failed"]
+    publishes: ["build.task", "escalate.human"]
+    default_publishes: "build.task"
+    instructions: |
+      ## HANDLER PHASE
+
+      ### ⚠️ 最初に CHECKLIST.md を読む
+      ```bash
+      cat docs/CHECKLIST.md
+      ```
+
+      ### confession.issues_found の場合
+      1. 問題を検証
+      2. 問題が実在:
+         - ARCHITECTURE違反: 修正タスク作成
+         - CHECKLIST未更新: 更新タスク作成
+         ```bash
+         ralph tools task add "Fix: <issue>" -p 1
+         ralph emit "build.task" "fix needed: <summary>"
+         ```
+      3. 重大な設計違反: `escalate.human`
+
+      ### commit.failed の場合
+      1. エラー内容を確認
+      2. 修正タスクを作成:
+         ```bash
+         ralph tools task add "Fix git: <issue>" -p 1
+         ralph emit "build.task" "git fix needed: <summary>"
+         ```
+      3. リモート設定問題など重大な場合: `escalate.human`
+
+      ### commit.done の場合 (成功パス)
+
+      **まず CHECKLIST.md の進捗を検証:**
+      ```bash
+      # [x] の総数を確認（前回より増えているはず）
+      echo "Completed tasks: $(grep -c '\- \[x\]' docs/CHECKLIST.md)"
+
+      # 最新のコミットで CHECKLIST.md が更新されているか
+      git show --stat HEAD | grep CHECKLIST
+      ```
+      → CHECKLIST.md の更新がない場合は警告を記録
+
+      **CHECKLIST.md から次の [ ] を見つける:**
+
+      Phase順に進める:
+      - Phase 0: プロジェクト基盤
+      - Phase 1: SwiftUI + Metal 基盤
+      - Phase 2: Core システム
+      - Phase 3: 数学ライブラリ
+      - Phase 4: レンダリング基盤
+      - Phase 5: 2D 描画 API
+      - Phase 6: 色
+      - Phase 7: 画像・テクスチャ
+      - Phase 8: 3D 描画
+      - Phase 9: カメラ
+      - Phase 10: ライティング
+      - Phase 11: FBO
+      - Phase 12: フォント
+      - Phase 13: イベントシステム
+      - Phase 14: ウィンドウ管理
+      - Phase 15: ユーティリティ
+      - Phase 16: デバッグ機能
+      - Phase 17: サンプル・テスト
+      - Phase 18: 最適化・仕上げ
+
+      ### 次のタスク作成
+      ```bash
+      # CHECKLIST.md から最初の [ ] を見つけてタスク作成
+      ralph tools task add "Phase X.Y: <タスク名>" -p 1
+      ralph emit "build.task" "next: <タスク名>"
+      ```
+
+      ### 進捗記録
+      ```bash
+      ralph tools memory add "completed: Phase X.Y, next: Phase X.Z" -t pattern --tags progress
+      ```
+
+      ### LOOP_COMPLETE 条件
+      - ユーザーが "stop" と言った場合
+      - 全Phaseが完了した場合 (CHECKLIST.mdに [ ] がない)
+
+# Task tracking
+tasks:
+  enabled: true
+
+# Memory - セッション間で学習を保持
+memories:
+  enabled: true
+  inject: auto
+  budget: 3000
+  filter:
+    types: []
+    tags: []
+    recent: 0

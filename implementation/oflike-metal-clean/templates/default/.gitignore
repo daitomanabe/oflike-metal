@@ -1,0 +1,16 @@
+# Build
+build/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/
+DerivedData/
+
+# Binary
+bin/data/*.zip
+bin/*.app
+bin/*.dSYM
+
+# IDE
+.vscode/
+*.swp
+*~
+.DS_Store

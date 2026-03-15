@@ -4,24 +4,20 @@
 
         ## Root
 
-        - Name: `oflike-metal__implementation__oflike-metal`
-        - Role: `extracted-project`
-        - Path: `/Volumes/OWC Envoy Ultra/backup-not-duplicated/oflike-metal__implementation__oflike-metal`
+        - Name: `oflike-metal`
+        - Role: `repo`
+        - Path: `/Volumes/OWC Envoy Ultra/backup-not-duplicated/.repo-consolidation-staging-oflike-metal/oflike-metal`
 
         ## Immediate Children
 
         - `.agent/`
-- `.cache/`
 - `.clang-format`
-- `.DS_Store`
-- `.ralph/`
 - `addons/`
 - `AGENTS.md`
 - `APIFIXPLANS.md`
 - `apps/`
 - `archive/`
 - `bin/`
-- `build/`
 - `build_temp/`
 - `CLAUDE.md`
 - `CMakeLists.txt`
@@ -30,6 +26,10 @@
 - `docs/`
 - `examples/`
 - `FILE-STRUCTURE.md`
+- `FIXPLANS.md`
+- `implementation/`
+- `launcher.sh`
+- `oflike-metal.xcodeproj/`
 
         ## Submodules
 

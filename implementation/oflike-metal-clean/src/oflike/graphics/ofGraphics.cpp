@@ -1,0 +1,1221 @@
+#include "ofGraphics.h"
+#include "../math/ofMatrix4x4.h"
+#include "../math/ofVec3f.h"
+#include "ofPath.h"
+#include "../../core/Context.h"
+#include "../../render/metal/MetalRenderer.h"
+#include "../../render/RenderTypes.h"
+#include <algorithm>
+#include <simd/simd.h>
+#include <vector>
+#include <stack>
+
+// ============================================================================
+// Internal Graphics State
+// ============================================================================
+
+namespace {
+    // Vertex type for shape building
+    enum class ShapeVertexType {
+        Vertex,       // Regular linear vertex
+        CurveVertex,  // Catmull-Rom curve vertex
+        BezierVertex  // Bezier curve control point
+    };
+
+    struct ShapeVertex {
+        oflike::ofVec3f position;
+        ShapeVertexType type;
+    };
+
+    struct GraphicsState {
+        // Current colors (0-255 range)
+        uint8_t currentColor[4] = {255, 255, 255, 255};  // RGBA
+        uint8_t backgroundColor[4] = {0, 0, 0, 255};     // RGBA
+
+        // Fill mode
+        bool fillEnabled = true;
+
+        // Line and shape settings
+        float lineWidth = 1.0f;
+        uint32_t circleResolution = 32;
+        uint32_t curveResolution = 20;
+        uint32_t sphereResolution = 20;
+
+        // Blend mode (default: alpha blending)
+        int blendMode = OF_BLENDMODE_ALPHA;
+
+        // Depth testing and culling (default: disabled for 2D compatibility)
+        bool depthTestEnabled = false;
+        bool depthWriteEnabled = true;
+        bool cullingEnabled = false;
+
+        // Lighting (default: disabled for 2D compatibility)
+        bool lightingEnabled = false;
+        bool smoothLighting = true;
+
+        // Matrix stack
+        std::stack<oflike::ofMatrix4x4> matrixStack;
+        oflike::ofMatrix4x4 currentMatrix;
+
+        // Shape API state
+        bool shapeBegun = false;
+        std::vector<std::vector<ShapeVertex>> shapeContours;  // Multiple contours for holes
+        std::vector<ShapeVertex> currentContour;
+
+        GraphicsState() {
+            // Initialize with identity matrix
+            currentMatrix = oflike::ofMatrix4x4::identity();
+        }
+    };
+
+    GraphicsState& getGraphicsState() {
+        static GraphicsState state;
+        return state;
+    }
+
+    // Convert 0-255 uint8_t color to 0.0-1.0 float4
+    simd_float4 colorToFloat4(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+        return simd_make_float4(r / 255.0f, g / 255.0f, b / 255.0f, a / 255.0f);
+    }
+}
+
+// ============================================================================
+// Color Management
+// ============================================================================
+
+void ofSetColor(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+    auto& state = getGraphicsState();
+    state.currentColor[0] = r;
+    state.currentColor[1] = g;
+    state.currentColor[2] = b;
+    state.currentColor[3] = a;
+}
+
+void ofSetColor(uint8_t gray, uint8_t a) {
+    ofSetColor(gray, gray, gray, a);
+}
+
+void ofSetHexColor(uint32_t hex, uint8_t a) {
+    // Check if hex includes alpha (0xAARRGGBB)
+    if (hex > 0xFFFFFF) {
+        uint8_t alpha = (hex >> 24) & 0xFF;
+        uint8_t r = (hex >> 16) & 0xFF;
+        uint8_t g = (hex >> 8) & 0xFF;
+        uint8_t b = hex & 0xFF;
+        ofSetColor(r, g, b, alpha);
+    } else {
+        // 0xRRGGBB format
+        uint8_t r = (hex >> 16) & 0xFF;
+        uint8_t g = (hex >> 8) & 0xFF;
+        uint8_t b = hex & 0xFF;
+        ofSetColor(r, g, b, a);
+    }
+}
+
+void ofSetBackgroundColor(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+    auto& state = getGraphicsState();
+    state.backgroundColor[0] = r;
+    state.backgroundColor[1] = g;
+    state.backgroundColor[2] = b;
+    state.backgroundColor[3] = a;
+}
+
+void ofSetBackgroundColor(uint8_t gray, uint8_t a) {
+    ofSetBackgroundColor(gray, gray, gray, a);
+}
+
+void ofSetBackgroundHexColor(uint32_t hex, uint8_t a) {
+    if (hex > 0xFFFFFF) {
+        uint8_t alpha = (hex >> 24) & 0xFF;
+        uint8_t r = (hex >> 16) & 0xFF;
+        uint8_t g = (hex >> 8) & 0xFF;
+        uint8_t b = hex & 0xFF;
+        ofSetBackgroundColor(r, g, b, alpha);
+    } else {
+        uint8_t r = (hex >> 16) & 0xFF;
+        uint8_t g = (hex >> 8) & 0xFF;
+        uint8_t b = hex & 0xFF;
+        ofSetBackgroundColor(r, g, b, a);
+    }
+}
+
+// ============================================================================
+// Background Clearing
+// ============================================================================
+
+void ofBackground() {
+    auto& state = getGraphicsState();
+    ofBackground(state.backgroundColor[0],
+                state.backgroundColor[1],
+                state.backgroundColor[2],
+                state.backgroundColor[3]);
+}
+
+void ofBackground(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+    // Set background color and trigger clear
+    // (Actual clear command will be issued by graphics system)
+    ofSetBackgroundColor(r, g, b, a);
+    // TODO: Issue clear command via graphics system when integrated
+}
+
+void ofBackground(uint8_t gray, uint8_t a) {
+    ofBackground(gray, gray, gray, a);
+}
+
+void ofBackgroundHex(uint32_t hex, uint8_t a) {
+    if (hex > 0xFFFFFF) {
+        uint8_t alpha = (hex >> 24) & 0xFF;
+        uint8_t r = (hex >> 16) & 0xFF;
+        uint8_t g = (hex >> 8) & 0xFF;
+        uint8_t b = hex & 0xFF;
+        ofBackground(r, g, b, alpha);
+    } else {
+        uint8_t r = (hex >> 16) & 0xFF;
+        uint8_t g = (hex >> 8) & 0xFF;
+        uint8_t b = hex & 0xFF;
+        ofBackground(r, g, b, a);
+    }
+}
+
+void ofClear(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+    // Set background color and trigger clear (color + depth)
+    ofSetBackgroundColor(r, g, b, a);
+    // TODO: Issue clear command via graphics system when integrated
+}
+
+void ofClear() {
+    auto& state = getGraphicsState();
+    ofClear(state.backgroundColor[0],
+           state.backgroundColor[1],
+           state.backgroundColor[2],
+           state.backgroundColor[3]);
+}
+
+void ofClearDepth() {
+    // Clear depth buffer only
+    // TODO: Issue clear depth command via graphics system when integrated
+}
+
+void ofClearAlpha() {
+    // Clear alpha by setting color to current background with alpha = 0
+    auto& state = getGraphicsState();
+    ofClear(state.backgroundColor[0],
+           state.backgroundColor[1],
+           state.backgroundColor[2],
+           0);
+}
+
+// ============================================================================
+// Fill & Stroke Mode
+// ============================================================================
+
+void ofFill() {
+    getGraphicsState().fillEnabled = true;
+}
+
+void ofNoFill() {
+    getGraphicsState().fillEnabled = false;
+}
+
+bool ofGetFill() {
+    return getGraphicsState().fillEnabled;
+}
+
+// ============================================================================
+// Line & Shape Settings
+// ============================================================================
+
+void ofSetLineWidth(float width) {
+    getGraphicsState().lineWidth = std::max(0.0f, width);
+}
+
+float ofGetLineWidth() {
+    return getGraphicsState().lineWidth;
+}
+
+void ofSetCircleResolution(uint32_t resolution) {
+    getGraphicsState().circleResolution = std::max(3u, resolution);
+}
+
+uint32_t ofGetCircleResolution() {
+    return getGraphicsState().circleResolution;
+}
+
+void ofSetCurveResolution(uint32_t resolution) {
+    getGraphicsState().curveResolution = std::max(2u, resolution);
+}
+
+uint32_t ofGetCurveResolution() {
+    return getGraphicsState().curveResolution;
+}
+
+void ofSetSphereResolution(uint32_t resolution) {
+    getGraphicsState().sphereResolution = std::max(3u, resolution);
+}
+
+uint32_t ofGetSphereResolution() {
+    return getGraphicsState().sphereResolution;
+}
+
+// ============================================================================
+// Drawing State Query
+// ============================================================================
+
+void ofGetColor(uint8_t& r, uint8_t& g, uint8_t& b, uint8_t& a) {
+    auto& state = getGraphicsState();
+    r = state.currentColor[0];
+    g = state.currentColor[1];
+    b = state.currentColor[2];
+    a = state.currentColor[3];
+}
+
+void ofGetBackgroundColor(uint8_t& r, uint8_t& g, uint8_t& b, uint8_t& a) {
+    auto& state = getGraphicsState();
+    r = state.backgroundColor[0];
+    g = state.backgroundColor[1];
+    b = state.backgroundColor[2];
+    a = state.backgroundColor[3];
+}
+
+// ============================================================================
+// Matrix Stack
+// ============================================================================
+
+void ofPushMatrix() {
+    auto& state = getGraphicsState();
+    state.matrixStack.push(state.currentMatrix);
+}
+
+void ofPopMatrix() {
+    auto& state = getGraphicsState();
+    if (!state.matrixStack.empty()) {
+        state.currentMatrix = state.matrixStack.top();
+        state.matrixStack.pop();
+    }
+    // If stack is empty, do nothing (silently fail, matching oF behavior)
+}
+
+void ofTranslate(float x, float y, float z) {
+    auto& state = getGraphicsState();
+    auto translationMatrix = oflike::ofMatrix4x4::newTranslationMatrix(x, y, z);
+    state.currentMatrix = state.currentMatrix * translationMatrix;
+}
+
+void ofRotate(float angle, float x, float y, float z) {
+    auto& state = getGraphicsState();
+    auto rotationMatrix = oflike::ofMatrix4x4::newRotationMatrix(angle, x, y, z);
+    state.currentMatrix = state.currentMatrix * rotationMatrix;
+}
+
+void ofRotate(float angle) {
+    // 2D rotation around Z axis
+    ofRotate(angle, 0.0f, 0.0f, 1.0f);
+}
+
+void ofRotateX(float angle) {
+    ofRotate(angle, 1.0f, 0.0f, 0.0f);
+}
+
+void ofRotateY(float angle) {
+    ofRotate(angle, 0.0f, 1.0f, 0.0f);
+}
+
+void ofRotateZ(float angle) {
+    ofRotate(angle, 0.0f, 0.0f, 1.0f);
+}
+
+void ofScale(float x, float y, float z) {
+    auto& state = getGraphicsState();
+    auto scaleMatrix = oflike::ofMatrix4x4::newScaleMatrix(x, y, z);
+    state.currentMatrix = state.currentMatrix * scaleMatrix;
+}
+
+void ofScale(float scale) {
+    ofScale(scale, scale, scale);
+}
+
+void ofLoadIdentityMatrix() {
+    auto& state = getGraphicsState();
+    state.currentMatrix = oflike::ofMatrix4x4::identity();
+}
+
+void ofLoadMatrix(const oflike::ofMatrix4x4& m) {
+    auto& state = getGraphicsState();
+    state.currentMatrix = m;
+}
+
+void ofMultMatrix(const oflike::ofMatrix4x4& m) {
+    auto& state = getGraphicsState();
+    state.currentMatrix = state.currentMatrix * m;
+}
+
+oflike::ofMatrix4x4 ofGetCurrentMatrix() {
+    return getGraphicsState().currentMatrix;
+}
+
+int ofGetMatrixStackDepth() {
+    return static_cast<int>(getGraphicsState().matrixStack.size());
+}
+
+// ============================================================================
+// Basic Shape Drawing
+// ============================================================================
+
+void ofDrawLine(float x1, float y1, float x2, float y2) {
+    ofDrawLine(x1, y1, 0.0f, x2, y2, 0.0f);
+}
+
+void ofDrawLine(float x1, float y1, float z1, float x2, float y2, float z2) {
+    auto& state = getGraphicsState();
+
+    // Apply current transformation matrix
+    simd_float4 p1 = simd_make_float4(x1, y1, z1, 1.0f);
+    simd_float4 p2 = simd_make_float4(x2, y2, z2, 1.0f);
+
+    // TODO: Transform points by currentMatrix
+    // TODO: Issue line draw command via graphics system
+    // For now, this is a placeholder for when DrawList is integrated
+}
+
+void ofDrawRectangle(float x, float y, float w, float h) {
+    auto& state = getGraphicsState();
+
+    if (state.fillEnabled) {
+        // Draw filled rectangle (2 triangles)
+        // Vertices: (x,y), (x+w,y), (x+w,y+h), (x,y+h)
+        simd_float4 v1 = simd_make_float4(x, y, 0.0f, 1.0f);
+        simd_float4 v2 = simd_make_float4(x + w, y, 0.0f, 1.0f);
+        simd_float4 v3 = simd_make_float4(x + w, y + h, 0.0f, 1.0f);
+        simd_float4 v4 = simd_make_float4(x, y + h, 0.0f, 1.0f);
+
+        // TODO: Transform vertices by currentMatrix
+        // TODO: Issue draw command via graphics system
+        // Triangles: (v1, v2, v3) and (v1, v3, v4)
+    } else {
+        // Draw rectangle outline (4 lines)
+        ofDrawLine(x, y, x + w, y);           // Top
+        ofDrawLine(x + w, y, x + w, y + h);   // Right
+        ofDrawLine(x + w, y + h, x, y + h);   // Bottom
+        ofDrawLine(x, y + h, x, y);           // Left
+    }
+}
+
+void ofDrawRectRounded(float x, float y, float w, float h, float r) {
+    auto& state = getGraphicsState();
+
+    // Clamp radius to not exceed half of smaller dimension
+    r = std::min(r, std::min(w, h) / 2.0f);
+
+    if (r <= 0.0f) {
+        // No rounding, draw regular rectangle
+        ofDrawRectangle(x, y, w, h);
+        return;
+    }
+
+    // Calculate corner centers
+    float x1 = x + r;
+    float y1 = y + r;
+    float x2 = x + w - r;
+    float y2 = y + h - r;
+
+    if (state.fillEnabled) {
+        // Draw filled rounded rectangle
+        // Center rectangle
+        ofDrawRectangle(x1, y, x2 - x1, h);
+        ofDrawRectangle(x, y1, r, y2 - y1);
+        ofDrawRectangle(x2, y1, r, y2 - y1);
+
+        // Draw 4 corner arcs (simplified - will need proper arc implementation)
+        // TODO: Implement proper arc drawing for rounded corners
+        // For now, draw quarter circles at each corner
+        uint32_t resolution = state.circleResolution / 4;
+
+        // Top-left corner
+        for (uint32_t i = 0; i < resolution; i++) {
+            float angle1 = M_PI + i * M_PI_2 / resolution;
+            float angle2 = M_PI + (i + 1) * M_PI_2 / resolution;
+            float cx1 = x1 + r * std::cos(angle1);
+            float cy1 = y1 + r * std::sin(angle1);
+            float cx2 = x1 + r * std::cos(angle2);
+            float cy2 = y1 + r * std::sin(angle2);
+            // TODO: Draw triangle fan segment
+        }
+        // Similar for other 3 corners (top-right, bottom-right, bottom-left)
+    } else {
+        // Draw outline with rounded corners
+        // Top edge
+        ofDrawLine(x1, y, x2, y);
+        // Right edge
+        ofDrawLine(x + w, y1, x + w, y2);
+        // Bottom edge
+        ofDrawLine(x2, y + h, x1, y + h);
+        // Left edge
+        ofDrawLine(x, y2, x, y1);
+
+        // Draw corner arcs
+        // TODO: Implement proper arc drawing
+    }
+}
+
+void ofDrawCircle(float x, float y, float radius) {
+    ofDrawCircle(x, y, 0.0f, radius);
+}
+
+void ofDrawCircle(float x, float y, float z, float radius) {
+    auto& state = getGraphicsState();
+    uint32_t resolution = state.circleResolution;
+
+    if (state.fillEnabled) {
+        // Draw filled circle using triangle fan
+        std::vector<simd_float4> vertices;
+        vertices.reserve(resolution + 2);
+
+        // Center vertex
+        vertices.push_back(simd_make_float4(x, y, z, 1.0f));
+
+        // Perimeter vertices
+        for (uint32_t i = 0; i <= resolution; i++) {
+            float angle = (2.0f * M_PI * i) / resolution;
+            float vx = x + radius * std::cos(angle);
+            float vy = y + radius * std::sin(angle);
+            vertices.push_back(simd_make_float4(vx, vy, z, 1.0f));
+        }
+
+        // TODO: Transform vertices by currentMatrix
+        // TODO: Issue triangle fan draw command via graphics system
+    } else {
+        // Draw circle outline using line loop
+        for (uint32_t i = 0; i < resolution; i++) {
+            float angle1 = (2.0f * M_PI * i) / resolution;
+            float angle2 = (2.0f * M_PI * (i + 1)) / resolution;
+
+            float x1 = x + radius * std::cos(angle1);
+            float y1 = y + radius * std::sin(angle1);
+            float x2 = x + radius * std::cos(angle2);
+            float y2 = y + radius * std::sin(angle2);
+
+            ofDrawLine(x1, y1, z, x2, y2, z);
+        }
+    }
+}
+
+void ofDrawEllipse(float x, float y, float width, float height) {
+    auto& state = getGraphicsState();
+    uint32_t resolution = state.circleResolution;
+
+    float radiusX = width / 2.0f;
+    float radiusY = height / 2.0f;
+
+    if (state.fillEnabled) {
+        // Draw filled ellipse using triangle fan
+        std::vector<simd_float4> vertices;
+        vertices.reserve(resolution + 2);
+
+        // Center vertex
+        vertices.push_back(simd_make_float4(x, y, 0.0f, 1.0f));
+
+        // Perimeter vertices
+        for (uint32_t i = 0; i <= resolution; i++) {
+            float angle = (2.0f * M_PI * i) / resolution;
+            float vx = x + radiusX * std::cos(angle);
+            float vy = y + radiusY * std::sin(angle);
+            vertices.push_back(simd_make_float4(vx, vy, 0.0f, 1.0f));
+        }
+
+        // TODO: Transform vertices by currentMatrix
+        // TODO: Issue triangle fan draw command via graphics system
+    } else {
+        // Draw ellipse outline
+        for (uint32_t i = 0; i < resolution; i++) {
+            float angle1 = (2.0f * M_PI * i) / resolution;
+            float angle2 = (2.0f * M_PI * (i + 1)) / resolution;
+
+            float x1 = x + radiusX * std::cos(angle1);
+            float y1 = y + radiusY * std::sin(angle1);
+            float x2 = x + radiusX * std::cos(angle2);
+            float y2 = y + radiusY * std::sin(angle2);
+
+            ofDrawLine(x1, y1, x2, y2);
+        }
+    }
+}
+
+void ofDrawTriangle(float x1, float y1, float x2, float y2, float x3, float y3) {
+    ofDrawTriangle(x1, y1, 0.0f, x2, y2, 0.0f, x3, y3, 0.0f);
+}
+
+void ofDrawTriangle(float x1, float y1, float z1, float x2, float y2, float z2, float x3, float y3, float z3) {
+    auto& state = getGraphicsState();
+
+    if (state.fillEnabled) {
+        // Draw filled triangle
+        simd_float4 v1 = simd_make_float4(x1, y1, z1, 1.0f);
+        simd_float4 v2 = simd_make_float4(x2, y2, z2, 1.0f);
+        simd_float4 v3 = simd_make_float4(x3, y3, z3, 1.0f);
+
+        // TODO: Transform vertices by currentMatrix
+        // TODO: Issue triangle draw command via graphics system
+    } else {
+        // Draw triangle outline (3 lines)
+        ofDrawLine(x1, y1, z1, x2, y2, z2);
+        ofDrawLine(x2, y2, z2, x3, y3, z3);
+        ofDrawLine(x3, y3, z3, x1, y1, z1);
+    }
+}
+
+// ============================================================================
+// Curve Drawing
+// ============================================================================
+
+/**
+ * Evaluate Catmull-Rom spline at parameter t.
+ * Formula: P(t) = 0.5 * [2*P1 + (-P0 + P2)*t + (2*P0 - 5*P1 + 4*P2 - P3)*t^2 + (-P0 + 3*P1 - 3*P2 + P3)*t^3]
+ */
+namespace {
+    float catmullRomInterpolate(float p0, float p1, float p2, float p3, float t) {
+        float t2 = t * t;
+        float t3 = t2 * t;
+
+        return 0.5f * (
+            2.0f * p1 +
+            (-p0 + p2) * t +
+            (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * t2 +
+            (-p0 + 3.0f * p1 - 3.0f * p2 + p3) * t3
+        );
+    }
+}
+
+void ofDrawCurve(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3) {
+    ofDrawCurve(x0, y0, 0.0f, x1, y1, 0.0f, x2, y2, 0.0f, x3, y3, 0.0f);
+}
+
+void ofDrawCurve(float x0, float y0, float z0, float x1, float y1, float z1, float x2, float y2, float z2, float x3, float y3, float z3) {
+    auto& state = getGraphicsState();
+    uint32_t resolution = state.curveResolution;
+
+    // Draw curve as a series of line segments
+    float prevX = x1, prevY = y1, prevZ = z1;
+
+    for (uint32_t i = 1; i <= resolution; i++) {
+        float t = static_cast<float>(i) / resolution;
+
+        float x = catmullRomInterpolate(x0, x1, x2, x3, t);
+        float y = catmullRomInterpolate(y0, y1, y2, y3, t);
+        float z = catmullRomInterpolate(z0, z1, z2, z3, t);
+
+        ofDrawLine(prevX, prevY, prevZ, x, y, z);
+
+        prevX = x;
+        prevY = y;
+        prevZ = z;
+    }
+}
+
+/**
+ * Evaluate cubic Bezier curve at parameter t.
+ * Formula: P(t) = (1-t)^3*P0 + 3*(1-t)^2*t*P1 + 3*(1-t)*t^2*P2 + t^3*P3
+ */
+namespace {
+    float bezierInterpolate(float p0, float p1, float p2, float p3, float t) {
+        float oneMinusT = 1.0f - t;
+        float oneMinusT2 = oneMinusT * oneMinusT;
+        float oneMinusT3 = oneMinusT2 * oneMinusT;
+        float t2 = t * t;
+        float t3 = t2 * t;
+
+        return oneMinusT3 * p0 +
+               3.0f * oneMinusT2 * t * p1 +
+               3.0f * oneMinusT * t2 * p2 +
+               t3 * p3;
+    }
+}
+
+void ofDrawBezier(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3) {
+    ofDrawBezier(x0, y0, 0.0f, x1, y1, 0.0f, x2, y2, 0.0f, x3, y3, 0.0f);
+}
+
+void ofDrawBezier(float x0, float y0, float z0, float x1, float y1, float z1, float x2, float y2, float z2, float x3, float y3, float z3) {
+    auto& state = getGraphicsState();
+    uint32_t resolution = state.curveResolution;
+
+    // Draw Bezier curve as a series of line segments
+    float prevX = x0, prevY = y0, prevZ = z0;
+
+    for (uint32_t i = 1; i <= resolution; i++) {
+        float t = static_cast<float>(i) / resolution;
+
+        float x = bezierInterpolate(x0, x1, x2, x3, t);
+        float y = bezierInterpolate(y0, y1, y2, y3, t);
+        float z = bezierInterpolate(z0, z1, z2, z3, t);
+
+        ofDrawLine(prevX, prevY, prevZ, x, y, z);
+
+        prevX = x;
+        prevY = y;
+        prevZ = z;
+    }
+}
+
+// ============================================================================
+// Shape API (Immediate Mode)
+// ============================================================================
+
+void ofBeginShape() {
+    auto& state = getGraphicsState();
+
+    // Clear any previous shape data
+    state.shapeContours.clear();
+    state.currentContour.clear();
+    state.shapeBegun = true;
+}
+
+void ofEndShape(bool close) {
+    auto& state = getGraphicsState();
+
+    if (!state.shapeBegun) {
+        // No shape was begun, silently return
+        return;
+    }
+
+    // Add the current contour if it has vertices
+    if (!state.currentContour.empty()) {
+        state.shapeContours.push_back(state.currentContour);
+    }
+
+    // If no contours were created, nothing to draw
+    if (state.shapeContours.empty()) {
+        state.shapeBegun = false;
+        return;
+    }
+
+    // Use ofPath to render the shape
+    oflike::ofPath path;
+
+    // Set rendering properties
+    path.setFilled(state.fillEnabled);
+    path.setStrokeWidth(state.lineWidth);
+    path.setColor(state.currentColor[0], state.currentColor[1],
+                  state.currentColor[2], state.currentColor[3]);
+
+    // Process each contour
+    for (size_t contourIdx = 0; contourIdx < state.shapeContours.size(); ++contourIdx) {
+        const auto& contour = state.shapeContours[contourIdx];
+
+        if (contour.empty()) {
+            continue;
+        }
+
+        // Start new contour (for holes support)
+        if (contourIdx > 0) {
+            // Note: ofPath doesn't have nextContour, but we can work around this
+            // by drawing each contour separately for now
+            // TODO: Implement proper multi-contour support with holes
+        }
+
+        // Move to first vertex
+        path.moveTo(contour[0].position);
+
+        // Process vertices based on their type
+        size_t i = 1;
+        while (i < contour.size()) {
+            const auto& vertex = contour[i];
+
+            switch (vertex.type) {
+                case ShapeVertexType::Vertex:
+                    // Regular linear vertex
+                    path.lineTo(vertex.position);
+                    i++;
+                    break;
+
+                case ShapeVertexType::CurveVertex:
+                    // Catmull-Rom curve vertex
+                    // Need at least 4 vertices for a Catmull-Rom spline
+                    if (i >= 1 && i + 1 < contour.size()) {
+                        path.curveTo(vertex.position);
+                    } else {
+                        // Not enough points, fall back to line
+                        path.lineTo(vertex.position);
+                    }
+                    i++;
+                    break;
+
+                case ShapeVertexType::BezierVertex:
+                    // Bezier vertex: need 3 vertices (cp1, cp2, endpoint)
+                    if (i + 2 < contour.size()) {
+                        const auto& cp1 = contour[i].position;
+                        const auto& cp2 = contour[i + 1].position;
+                        const auto& endpoint = contour[i + 2].position;
+
+                        path.bezierTo(cp1, cp2, endpoint);
+                        i += 3;  // Skip all 3 vertices
+                    } else {
+                        // Not enough points for Bezier, fall back to line
+                        path.lineTo(vertex.position);
+                        i++;
+                    }
+                    break;
+            }
+        }
+
+        // Close the contour if requested
+        if (close) {
+            path.close();
+        }
+    }
+
+    // Draw the completed path
+    path.draw();
+
+    // Clear shape state
+    state.shapeBegun = false;
+    state.shapeContours.clear();
+    state.currentContour.clear();
+}
+
+void ofVertex(float x, float y) {
+    ofVertex(x, y, 0.0f);
+}
+
+void ofVertex(float x, float y, float z) {
+    auto& state = getGraphicsState();
+
+    if (!state.shapeBegun) {
+        // Shape not begun, silently return
+        return;
+    }
+
+    ShapeVertex vertex;
+    vertex.position = oflike::ofVec3f(x, y, z);
+    vertex.type = ShapeVertexType::Vertex;
+
+    state.currentContour.push_back(vertex);
+}
+
+void ofCurveVertex(float x, float y) {
+    ofCurveVertex(x, y, 0.0f);
+}
+
+void ofCurveVertex(float x, float y, float z) {
+    auto& state = getGraphicsState();
+
+    if (!state.shapeBegun) {
+        // Shape not begun, silently return
+        return;
+    }
+
+    ShapeVertex vertex;
+    vertex.position = oflike::ofVec3f(x, y, z);
+    vertex.type = ShapeVertexType::CurveVertex;
+
+    state.currentContour.push_back(vertex);
+}
+
+void ofBezierVertex(float cx1, float cy1, float cx2, float cy2, float x, float y) {
+    ofBezierVertex(cx1, cy1, 0.0f, cx2, cy2, 0.0f, x, y, 0.0f);
+}
+
+void ofBezierVertex(float cx1, float cy1, float cz1, float cx2, float cy2, float cz2, float x, float y, float z) {
+    auto& state = getGraphicsState();
+
+    if (!state.shapeBegun) {
+        // Shape not begun, silently return
+        return;
+    }
+
+    // Add three vertices: two control points and the endpoint
+    // All marked as BezierVertex type so ofEndShape knows to group them
+    ShapeVertex v1, v2, v3;
+    v1.position = oflike::ofVec3f(cx1, cy1, cz1);
+    v1.type = ShapeVertexType::BezierVertex;
+
+    v2.position = oflike::ofVec3f(cx2, cy2, cz2);
+    v2.type = ShapeVertexType::BezierVertex;
+
+    v3.position = oflike::ofVec3f(x, y, z);
+    v3.type = ShapeVertexType::BezierVertex;
+
+    state.currentContour.push_back(v1);
+    state.currentContour.push_back(v2);
+    state.currentContour.push_back(v3);
+}
+
+void ofNextContour() {
+    auto& state = getGraphicsState();
+
+    if (!state.shapeBegun) {
+        // Shape not begun, silently return
+        return;
+    }
+
+    // Finalize current contour and start a new one
+    if (!state.currentContour.empty()) {
+        state.shapeContours.push_back(state.currentContour);
+        state.currentContour.clear();
+    }
+}
+
+// ============================================================================
+// Blend Mode
+// ============================================================================
+
+void ofEnableAlphaBlending() {
+    ofEnableBlendMode(OF_BLENDMODE_ALPHA);
+}
+
+void ofDisableAlphaBlending() {
+    ofEnableBlendMode(OF_BLENDMODE_DISABLED);
+}
+
+void ofEnableBlendMode(int blendMode) {
+    auto& state = getGraphicsState();
+
+    // Clamp blend mode to valid range
+    if (blendMode < OF_BLENDMODE_DISABLED || blendMode > OF_BLENDMODE_SCREEN) {
+        blendMode = OF_BLENDMODE_ALPHA;  // Default to alpha if invalid
+    }
+
+    state.blendMode = blendMode;
+
+    // Apply to renderer if context is initialized
+    auto* renderer = ctx().renderer();
+    if (renderer) {
+        // Convert oflike blend mode constant to render::BlendMode enum
+        render::BlendMode renderBlendMode = static_cast<render::BlendMode>(blendMode);
+        renderer->setBlendMode(renderBlendMode);
+    }
+}
+
+// ============================================================================
+// 3D Primitives Implementation
+// ============================================================================
+
+void ofDrawBox(float x, float y, float z, float size) {
+    ofDrawBox(x, y, z, size, size, size);
+}
+
+void ofDrawBox(float x, float y, float z, float width, float height, float depth) {
+    // TODO: Implement 3D box rendering using DrawList
+    // For now, this is a placeholder that will be integrated with the 3D rendering pipeline
+
+    // Box vertices (8 corners)
+    // Front face: CCW from bottom-left
+    // Back face: CCW from bottom-left
+    // Will be implemented with proper vertex buffer and index buffer
+
+    (void)x; (void)y; (void)z;
+    (void)width; (void)height; (void)depth;
+}
+
+void ofDrawBox(float size) {
+    ofDrawBox(0.0f, 0.0f, 0.0f, size, size, size);
+}
+
+void ofDrawSphere(float x, float y, float z, float radius) {
+    auto& state = getGraphicsState();
+    uint32_t resolution = state.sphereResolution;
+
+    // TODO: Implement 3D sphere rendering using DrawList
+    // UV sphere tessellation:
+    // - Latitude rings: resolution
+    // - Longitude segments: resolution * 2
+    // - Generate vertices with normals for lighting
+    // - Use triangle strips or indexed triangles for efficiency
+
+    (void)x; (void)y; (void)z;
+    (void)radius; (void)resolution;
+}
+
+void ofDrawSphere(float radius) {
+    ofDrawSphere(0.0f, 0.0f, 0.0f, radius);
+}
+
+void ofDrawCone(float x, float y, float z, float radius, float height) {
+    auto& state = getGraphicsState();
+    uint32_t resolution = state.circleResolution;
+
+    // TODO: Implement 3D cone rendering using DrawList
+    // Cone structure:
+    // - Base: circle at y position with given radius
+    // - Apex: point at y + height
+    // - Side: triangle fan from apex to base circle
+    // - Bottom: optional filled circle (if fillEnabled)
+
+    (void)x; (void)y; (void)z;
+    (void)radius; (void)height; (void)resolution;
+}
+
+void ofDrawCone(float radius, float height) {
+    ofDrawCone(0.0f, 0.0f, 0.0f, radius, height);
+}
+
+void ofDrawCylinder(float x, float y, float z, float radius, float height) {
+    auto& state = getGraphicsState();
+    uint32_t resolution = state.circleResolution;
+
+    // TODO: Implement 3D cylinder rendering using DrawList
+    // Cylinder structure:
+    // - Top circle: at y + height
+    // - Bottom circle: at y
+    // - Side: quad strip connecting top and bottom circles
+    // - Caps: optional filled circles at top/bottom (if fillEnabled)
+
+    (void)x; (void)y; (void)z;
+    (void)radius; (void)height; (void)resolution;
+}
+
+void ofDrawCylinder(float radius, float height) {
+    ofDrawCylinder(0.0f, 0.0f, 0.0f, radius, height);
+}
+
+void ofDrawPlane(float x, float y, float z, float width, float height) {
+    // TODO: Implement 3D plane rendering using DrawList
+    // Plane structure:
+    // - Two triangles forming a quad on XY plane at z depth
+    // - Centered at (x, y, z)
+    // - Extends ±width/2 along X, ±height/2 along Y
+    // - Normal pointing toward +Z (0, 0, 1)
+
+    (void)x; (void)y; (void)z;
+    (void)width; (void)height;
+}
+
+void ofDrawPlane(float width, float height) {
+    ofDrawPlane(0.0f, 0.0f, 0.0f, width, height);
+}
+
+void ofDrawIcoSphere(float x, float y, float z, float radius, int subdivisions) {
+    // TODO: Implement icosphere rendering using DrawList
+    // Icosphere algorithm:
+    // 1. Start with icosahedron (20 triangular faces, 12 vertices)
+    // 2. Subdivide each triangle into 4 smaller triangles
+    // 3. Project new vertices onto sphere surface (normalize + scale by radius)
+    // 4. Repeat subdivision 'subdivisions' times
+    // Result: more uniform triangle distribution than UV sphere
+
+    (void)x; (void)y; (void)z;
+    (void)radius; (void)subdivisions;
+}
+
+void ofDrawIcoSphere(float radius, int subdivisions) {
+    ofDrawIcoSphere(0.0f, 0.0f, 0.0f, radius, subdivisions);
+}
+
+// ============================================================================
+// 3D Helper Functions Implementation
+// ============================================================================
+
+void ofDrawAxis(float size) {
+    // TODO: Implement 3D axis drawing
+    // Draw three lines from origin:
+    // - X axis: Red line from (0,0,0) to (size,0,0)
+    // - Y axis: Green line from (0,0,0) to (0,size,0)
+    // - Z axis: Blue line from (0,0,0) to (0,0,size)
+
+    // Save current color
+    auto& state = getGraphicsState();
+    uint8_t savedColor[4];
+    std::copy(state.currentColor, state.currentColor + 4, savedColor);
+
+    // X axis - red
+    ofSetColor(255, 0, 0);
+    ofDrawLine(0.0f, 0.0f, 0.0f, size, 0.0f, 0.0f);
+
+    // Y axis - green
+    ofSetColor(0, 255, 0);
+    ofDrawLine(0.0f, 0.0f, 0.0f, 0.0f, size, 0.0f);
+
+    // Z axis - blue
+    ofSetColor(0, 0, 255);
+    ofDrawLine(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, size);
+
+    // Restore color
+    std::copy(savedColor, savedColor + 4, state.currentColor);
+}
+
+void ofDrawGrid(float stepSize, size_t numberOfSteps, bool labels, bool x, bool y, bool z) {
+    // TODO: Implement 3D grid drawing on XZ plane
+    // Grid extends from (-width/2, 0, -height/2) to (width/2, 0, height/2)
+    // where width = height = stepSize * numberOfSteps * 2
+
+    (void)stepSize; (void)numberOfSteps;
+    (void)labels; (void)x; (void)y; (void)z;
+}
+
+void ofDrawGrid(float stepSize, size_t numberOfSteps, bool labels) {
+    ofDrawGrid(stepSize, numberOfSteps, labels, true, true, true);
+}
+
+void ofDrawGrid(float x, float y, float z, float stepSize, size_t numberOfSteps, bool labels, bool xLines, bool yLines, bool zLines) {
+    // TODO: Implement 3D grid drawing at position
+    // Save current matrix, translate to (x,y,z), draw grid, restore matrix
+
+    (void)x; (void)y; (void)z;
+    (void)stepSize; (void)numberOfSteps;
+    (void)labels; (void)xLines; (void)yLines; (void)zLines;
+}
+
+void ofDrawGridPlane(float width, float height, int columns, int rows) {
+    // TODO: Implement simple grid plane on XZ
+    // Draw a grid with specified width/height and column/row divisions
+    // Grid lines parallel to X and Z axes
+
+    float columnStep = width / columns;
+    float rowStep = height / rows;
+
+    float halfWidth = width * 0.5f;
+    float halfHeight = height * 0.5f;
+
+    // Lines parallel to X axis (along Z direction)
+    for (int i = 0; i <= rows; i++) {
+        float zPos = -halfHeight + i * rowStep;
+        ofDrawLine(-halfWidth, 0.0f, zPos, halfWidth, 0.0f, zPos);
+    }
+
+    // Lines parallel to Z axis (along X direction)
+    for (int i = 0; i <= columns; i++) {
+        float xPos = -halfWidth + i * columnStep;
+        ofDrawLine(xPos, 0.0f, -halfHeight, xPos, 0.0f, halfHeight);
+    }
+}
+
+void ofDrawGridPlane(int columns, int rows) {
+    ofDrawGridPlane(1.0f, 1.0f, columns, rows);
+}
+
+void ofDrawArrow(const oflike::ofVec3f& start, const oflike::ofVec3f& end, float headSize) {
+    // TODO: Implement 3D arrow drawing
+    // 1. Draw line from start to end
+    // 2. Calculate direction vector: end - start
+    // 3. Draw cone at end position pointing in direction
+    // 4. Cone height = headSize, radius = headSize * 0.5
+
+    // Draw shaft
+    ofDrawLine(start.x, start.y, start.z, end.x, end.y, end.z);
+
+    // Calculate direction for arrow head
+    oflike::ofVec3f direction = end;
+    direction.x -= start.x;
+    direction.y -= start.y;
+    direction.z -= start.z;
+
+    // TODO: Normalize direction and position cone at end
+    // For now, just draw a small cone at end position
+    (void)direction;
+    (void)headSize;
+
+    // ofDrawCone(end.x, end.y, end.z, headSize * 0.5f, headSize);
+}
+
+void ofDrawRotationAxes(float radius, float stripWidth) {
+    // TODO: Implement rotation axes visualization
+    // Draw three colored arrows showing orientation:
+    // - Red arrow: X axis direction (1,0,0) transformed by current matrix
+    // - Green arrow: Y axis direction (0,1,0) transformed by current matrix
+    // - Blue arrow: Z axis direction (0,0,1) transformed by current matrix
+
+    (void)radius; (void)stripWidth;
+
+    // For now, just draw standard axes
+    ofDrawAxis(radius);
+}
+
+// ============================================================================
+// Depth Testing & Culling Implementation
+// ============================================================================
+
+void ofEnableDepthTest() {
+    auto& state = getGraphicsState();
+    state.depthTestEnabled = true;
+
+    // Update renderer state
+    auto* renderer = ctx().renderer();
+    if (renderer) {
+        renderer->setDepthTestEnabled(true);
+    }
+}
+
+void ofDisableDepthTest() {
+    auto& state = getGraphicsState();
+    state.depthTestEnabled = false;
+
+    // Update renderer state
+    auto* renderer = ctx().renderer();
+    if (renderer) {
+        renderer->setDepthTestEnabled(false);
+    }
+}
+
+bool ofGetDepthTestEnabled() {
+    auto& state = getGraphicsState();
+    return state.depthTestEnabled;
+}
+
+void ofSetDepthWrite(bool enabled) {
+    auto& state = getGraphicsState();
+    state.depthWriteEnabled = enabled;
+
+    // Update renderer state
+    auto* renderer = ctx().renderer();
+    if (renderer) {
+        renderer->setDepthWriteEnabled(enabled);
+    }
+}
+
+bool ofGetDepthWrite() {
+    auto& state = getGraphicsState();
+    return state.depthWriteEnabled;
+}
+
+void ofEnableCulling() {
+    auto& state = getGraphicsState();
+    state.cullingEnabled = true;
+
+    // Update renderer state (backface culling)
+    auto* renderer = ctx().renderer();
+    if (renderer) {
+        renderer->setCullingMode(true, true);  // cullBack=true, enabled=true
+    }
+}
+
+void ofDisableCulling() {
+    auto& state = getGraphicsState();
+    state.cullingEnabled = false;
+
+    // Update renderer state
+    auto* renderer = ctx().renderer();
+    if (renderer) {
+        renderer->setCullingMode(false, false);  // cullBack doesn't matter, enabled=false
+    }
+}
+
+// ============================================================================
+// Lighting Implementation
+// ============================================================================
+
+void ofEnableLighting() {
+    auto& state = getGraphicsState();
+    state.lightingEnabled = true;
+
+    // TODO: Update renderer state when lighting system is integrated
+    // For now, just track the state
+}
+
+void ofDisableLighting() {
+    auto& state = getGraphicsState();
+    state.lightingEnabled = false;
+
+    // TODO: Update renderer state when lighting system is integrated
+}
+
+bool ofGetLightingEnabled() {
+    auto& state = getGraphicsState();
+    return state.lightingEnabled;
+}
+
+void ofSetSmoothLighting(bool smooth) {
+    auto& state = getGraphicsState();
+    state.smoothLighting = smooth;
+
+    // TODO: Update renderer state when shader integration is complete
+    // This will switch between smooth (Phong) and flat shading
+}
