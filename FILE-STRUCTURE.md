@@ -12,6 +12,7 @@
 
         - `AGENTS.md`
 - `Example/`
+- `FILE-STRUCTURE.md`
 - `LICENSE`
 - `Package.swift`
 - `README.md`
