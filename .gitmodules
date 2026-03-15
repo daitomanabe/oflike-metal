@@ -1,9 +1,3 @@
 [submodule "third_party/oscpack"]
 	path = third_party/oscpack
 	url = https://github.com/RossBencina/oscpack.git
-[submodule "apps/test11"]
-	path = apps/test11
-	url = /Volumes/OWC Envoy Ultra/backup-not-duplicated/oflike-metal__implementation__oflike-metal__apps__test11
-[submodule "apps/test12"]
-	path = apps/test12
-	url = /Volumes/OWC Envoy Ultra/backup-not-duplicated/oflike-metal__implementation__oflike-metal__apps__test12
