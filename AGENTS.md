@@ -2,8 +2,8 @@
 
         ## Repository Role
 
-        - Name: `KINETICFLUX`
-        - Role: `workspace`
+        - Name: `kineticflux`
+        - Role: `repo`
         - Public surface: webpage
 
         ## Working Rules

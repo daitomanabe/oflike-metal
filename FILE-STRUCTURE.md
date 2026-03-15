@@ -4,14 +4,13 @@
 
         ## Root
 
-        - Name: `KINETICFLUX`
-        - Role: `workspace`
-        - Path: `/Volumes/OWC Envoy Ultra/backup-not-duplicated/KINETICFLUX`
+        - Name: `kineticflux`
+        - Role: `repo`
+        - Path: `/Volumes/OWC Envoy Ultra/backup-not-duplicated/.repo-consolidation-staging-oflike-metal/kineticflux`
 
         ## Immediate Children
 
-        - `.DS_Store`
-- `AGENTS.md`
+        - `AGENTS.md`
 - `docs/`
 - `FILE-STRUCTURE.md`
 - `implementation/`
