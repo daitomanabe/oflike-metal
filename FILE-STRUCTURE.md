@@ -29,11 +29,13 @@
 - `default.profraw`
 - `docs/`
 - `examples/`
-- `FIXPLANS.md`
+- `FILE-STRUCTURE.md`
 
         ## Submodules
 
-        - `third_party/oscpack` -> `https://github.com/RossBencina/oscpack.git`
+        - `apps/test11` -> `/Volumes/OWC Envoy Ultra/backup-not-duplicated/oflike-metal__implementation__oflike-metal__apps__test11`
+- `apps/test12` -> `/Volumes/OWC Envoy Ultra/backup-not-duplicated/oflike-metal__implementation__oflike-metal__apps__test12`
+- `third_party/oscpack` -> `https://github.com/RossBencina/oscpack.git`
 
         ## Notes
 
