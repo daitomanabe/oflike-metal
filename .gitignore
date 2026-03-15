@@ -133,3 +133,28 @@ assets/Models/*
 
 node_modules/*
 package-lock.json
+
+# workspace-repo-normalizer: begin
+.DS_Store
+Thumbs.db
+*.log
+.env
+.env.*
+.idea/
+.vscode/
+*.swp
+*.swo
+*.o
+*.obj
+*.a
+*.so
+*.dylib
+*.dll
+*.exe
+*.dSYM/
+CMakeFiles/
+CMakeCache.txt
+cmake-build-*/
+DerivedData/
+.build/
+# workspace-repo-normalizer: end
