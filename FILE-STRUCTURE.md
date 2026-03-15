@@ -4,9 +4,9 @@
 
         ## Root
 
-        - Name: `Vibe_PostFX__implementation__satin_python__implementation__Satin`
-        - Role: `extracted-project`
-        - Path: `/Volumes/OWC Envoy Ultra/backup-not-duplicated/Vibe_PostFX__implementation__satin_python__implementation__Satin`
+        - Name: `vibe-postfx`
+        - Role: `repo`
+        - Path: `/Volumes/OWC Envoy Ultra/backup-not-duplicated/.repo-consolidation-staging-oflike-metal/vibe-postfx`
 
         ## Immediate Children
 
@@ -21,6 +21,7 @@
 - `Scripts/`
 - `Sources/`
 - `Tests/`
+- `webpage/`
 - `website/`
 
         ## Submodules
