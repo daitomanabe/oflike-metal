@@ -221,6 +221,7 @@ public class NodeRegistry {
         NumberSmoothNode.self,
         GradientNoiseNode.self,
         AudioSpectrumNode.self,
+        VibeAudioNode.self,
         ArrayFirstValueNode<Float>.self,
         ArrayLastValueNode<Float>.self,
         ArrayIndexValueNode<Float>.self,

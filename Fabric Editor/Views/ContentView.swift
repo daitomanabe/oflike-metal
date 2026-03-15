@@ -34,6 +34,8 @@ struct ContentView: View {
     @State private var inspectorVisibility:Bool = true
     @State private var scrollOffset: CGPoint = .zero
 
+    @StateObject private var vibeController = VibeController()
+
     // Magic Numbers...
     private let zoomMin = 0.25
     private let zoomMax = 2.0
@@ -183,7 +185,23 @@ struct ContentView: View {
                     .onScrollPhaseChange { oldPhase, newPhase in
                         self.hitTestEnable = !newPhase.isScrolling
                     }
+
+                    // Vibe Panel Overlay
+                    VStack {
+                        Spacer()
+                        HStack {
+                            Spacer()
+                            VibePanel(controller: vibeController)
+                                .padding()
+                        }
+                    }
                 }
+            }
+            .onAppear {
+                vibeController.document = document
+            }
+            .onChange(of: document) { newDoc in
+                vibeController.document = newDoc
             }
             .inspector(isPresented: self.$inspectorVisibility)
             {
