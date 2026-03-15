@@ -1,0 +1,6 @@
+[submodule "implementation/build/_deps/box2d-src"]
+	path = implementation/build/_deps/box2d-src
+	url = /Volumes/OWC Envoy Ultra/backup-not-duplicated/KINETICFLUX__implementation__build___deps__box2d-src
+[submodule "implementation/build/_deps/juce-src"]
+	path = implementation/build/_deps/juce-src
+	url = /Volumes/OWC Envoy Ultra/backup-not-duplicated/KINETICFLUX__implementation__build___deps__juce-src

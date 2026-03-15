@@ -4,7 +4,9 @@
 
 #include <JuceHeader.h>
 
+#include "Granular/GranularEngine.h"
 #include "Physics/PhysicsEngine.h"
+#include "Sequencer/StepSequencer.h"
 
 namespace KineticFluxMod
 {
@@ -143,6 +145,55 @@ public:
 
     UiState getUiState() const;
 
+    bool loadGranularSampleFromFile(const juce::File& file);
+    juce::String getLoadedSampleName() const;
+
+    struct SequencerCaptureEvent
+    {
+        int pattern = 0;
+        int lane = 0;
+        int step = 0;
+        juce::uint8 velocity = 0;
+    };
+
+    int getSequencerUiStep() const noexcept;
+    int getSequencerUiPattern() const noexcept;
+
+    KineticFluxSequencer::Step getSequencerStep(int pattern, int lane, int step) const;
+    KineticFluxSequencer::Lane getSequencerLane(int pattern, int lane) const;
+    int getSequencerPatternLength(int pattern) const;
+
+    void setSequencerStep(int pattern,
+                          int lane,
+                          int step,
+                          const KineticFluxSequencer::Step& value);
+    void setSequencerLane(int pattern, int lane, const KineticFluxSequencer::Lane& value);
+    void setSequencerPatternLength(int pattern, int length);
+
+    void clearSequencerPattern(int pattern);
+    void randomizeSequencerPattern(int pattern, int seed);
+    void rotateSequencerPattern(int pattern, int direction, int amount);
+
+    void copySequencerPattern(int pattern);
+    void pasteSequencerPattern(int pattern);
+
+    void clearSequencerLane(int pattern, int lane);
+    void fillSequencerLane(int pattern, int lane);
+    void randomizeSequencerLane(int pattern, int lane, int seed, int densityPercent);
+    void rotateSequencerLane(int pattern, int lane, int direction, int amount);
+    void copySequencerLane(int pattern, int lane);
+    void pasteSequencerLane(int pattern, int lane);
+
+    void setSequencerChainEnabled(bool enabled);
+    void setSequencerChainLength(int length);
+    void setSequencerChainOrder(int slot, int patternIndex);
+
+    bool getSequencerChainEnabled() const;
+    int getSequencerChainLength() const;
+    int getSequencerChainOrder(int slot) const;
+
+    bool popSequencerCaptureEvent(SequencerCaptureEvent& event);
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
@@ -155,7 +206,6 @@ private:
 
    #if JucePlugin_Build_Standalone
     class OscOutputThread;
-    class VirtualMidiOutputThread;
    #endif
 
     // Timing
@@ -171,12 +221,22 @@ private:
     std::array<ImpactEvent, PhysicsEngine::maxImpactEvents> pendingImpacts {};
     std::size_t pendingImpactCount = 0;
 
-    // DSP (minimal engine)
-    float oscPhase = 0.0f;
-    juce::dsp::StateVariableTPTFilter<float> filter;
-    juce::ADSR impactEnv;
-    float impactVelocity = 0.0f;
+    // DSP (granular)
+    GranularEngine granular;
+
+    // DSP (FX)
+    juce::dsp::StateVariableTPTFilter<float> fxFilter;
+    juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> fxDelay;
+    juce::dsp::Reverb fxReverb;
+
     std::array<float, KineticFluxMod::numRoutes> routeSmoothers {};
+
+    juce::AudioFormatManager formatManager;
+    mutable juce::SpinLock sampleSwapLock;
+    juce::AudioBuffer<float> pendingGranularSource;
+    double pendingGranularSourceSampleRate = 44100.0;
+    bool pendingGranularSourceReady = false;
+    juce::String loadedSampleName;
 
     // UI snapshot (atomics written by audio thread)
     std::atomic<float> uiPosX { 0.0f };
@@ -196,33 +256,80 @@ private:
 
    #if JucePlugin_Build_Standalone
     std::unique_ptr<OscOutputThread> oscOutputThread;
-
-    std::unique_ptr<juce::MidiOutput> virtualMidiOut;
-    std::unique_ptr<VirtualMidiOutputThread> virtualMidiOutputThread;
-
-    double lastBlockStartMs = 0.0;
-
-    static constexpr int midiCcPerBall = 6;
-    static constexpr int midiCcValueCount = static_cast<int>(PhysicsEngine::maxBalls) * midiCcPerBall;
-
-    std::array<int, midiCcValueCount> lastMidiCcValues {};
-    int lastMidiCcBase = -1;
-    int lastMidiChannel = -1;
-    bool lastMidiCcEnabled = false;
-
-    struct ScheduledShortMidi
-    {
-        std::int64_t sampleTime = 0;
-        std::array<juce::uint8, 3> data {};
-        juce::uint8 size = 0;
-    };
-
-    static constexpr int scheduledMidiCapacity = 8192;
-    std::array<ScheduledShortMidi, scheduledMidiCapacity> scheduledMidiHeap {};
-    int scheduledMidiHeapSize = 0;
+   #endif
 
     std::int64_t processedSamplesFallback = 0;
-   #endif
+
+    // --- Step Sequencer (storage is message-thread; runtime is audio-thread) ---
+    juce::ValueTree sequencerStateTree;
+    KineticFluxSequencer::Storage sequencerStorage;
+
+    enum class SequencerCommandType : juce::uint8
+    {
+        setStep = 0,
+        setLane,
+        setPatternLength,
+        clearPattern,
+        randomizePattern,
+        rotatePattern,
+        setChain,
+    };
+
+    struct SequencerCommand
+    {
+        SequencerCommandType type = SequencerCommandType::setStep;
+        juce::uint8 pattern = 0;
+        juce::uint8 lane = 0;
+        juce::uint8 step = 0;
+        juce::uint8 a = 0;
+        juce::uint8 b = 0;
+        juce::uint8 c = 0;
+        juce::int8 d = 0;
+        juce::uint32 seed = 0;
+        juce::uint8 direction = 0;
+        juce::uint8 amount = 0;
+    };
+
+    static constexpr int sequencerCommandCapacity = 16384;
+    juce::AbstractFifo sequencerCommandFifo { sequencerCommandCapacity };
+    std::array<SequencerCommand, sequencerCommandCapacity> sequencerCommandQueue {};
+
+    KineticFluxSequencer::Storage sequencerRuntime;
+    int sequencerClipboard = -1;
+    KineticFluxSequencer::Pattern sequencerClipboardPattern;
+    bool sequencerClipboardValid = false;
+
+    int sequencerLaneClipboard = -1;
+    KineticFluxSequencer::Lane sequencerClipboardLane;
+    std::array<KineticFluxSequencer::Step, KineticFluxSequencer::maxSteps> sequencerClipboardLaneSteps {};
+    bool sequencerClipboardLaneValid = false;
+
+    struct MidiClockState
+    {
+        bool running = false;
+        std::int64_t tickCount = 0;
+        std::int64_t lastTickSample = -1;
+        double samplesPerTick = 0.0;
+    };
+
+    MidiClockState midiClock;
+
+    std::int64_t sequencerOriginSample = 0;
+    std::int64_t sequencerLastStep = -1;
+    int sequencerChainPos = 0;
+    int sequencerPatternPos = 0;
+    int sequencerPatternLen = 16;
+    bool sequencerWasPlaying = false;
+    bool sequencerLastReset = false;
+    bool sequencerLastRecord = false;
+    std::uint32_t sequencerRngState = 0x12345678u;
+
+    static constexpr int captureEventCapacity = 2048;
+    juce::AbstractFifo captureEventFifo { captureEventCapacity };
+    std::array<SequencerCaptureEvent, captureEventCapacity> captureEventQueue {};
+
+    std::atomic<int> uiSequencerStep { 0 };
+    std::atomic<int> uiSequencerPattern { 0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(KineticFluxAudioProcessor)
 };
