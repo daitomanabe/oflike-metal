@@ -465,25 +465,19 @@ int ofGetMatrixStackDepth() {
 // ============================================================================
 
 void ofDrawLine(float x1, float y1, float x2, float y2) {
-    ofDrawLine(x1, y1, 0.0f, x2, y2, 0.0f);
-}
-
-void ofDrawLine(float x1, float y1, float z1, float x2, float y2, float z2) {
     auto& state = getGraphicsState();
 
-    // Create line vertices (2D rendering)
+    // Use 2D rendering for 2D lines (no camera required)
     simd_float4 color = colorToFloat4(state.currentColor[0], state.currentColor[1],
                                        state.currentColor[2], state.currentColor[3]);
 
     render::Vertex2D vertices[2];
     vertices[0] = render::Vertex2D(x1, y1, 0.0f, 0.0f, color.x, color.y, color.z, color.w);
-    vertices[1] = render::Vertex2D(x2, y2, 0.0f, 0.0f, color.x, color.y, color.z, color.w);
+    vertices[1] = render::Vertex2D(x2, y2, 1.0f, 0.0f, color.x, color.y, color.z, color.w);
 
-    // Add vertices to DrawList
     auto& drawList = Context::instance().getDrawList();
     uint32_t vtxOffset = drawList.addVertices2D(vertices, 2);
 
-    // Create draw command
     render::DrawCommand2D cmd;
     cmd.vertexOffset = vtxOffset;
     cmd.vertexCount = 2;
@@ -499,6 +493,64 @@ void ofDrawLine(float x1, float y1, float z1, float x2, float y2, float z2) {
         simd_make_float4(m(0,2), m(1,2), m(2,2), m(3,2)),
         simd_make_float4(m(0,3), m(1,3), m(2,3), m(3,3))
     );
+
+    drawList.addCommand(cmd);
+}
+
+void ofDrawLine(float x1, float y1, float z1, float x2, float y2, float z2) {
+    auto& state = getGraphicsState();
+
+    simd_float4 color = colorToFloat4(state.currentColor[0], state.currentColor[1],
+                                       state.currentColor[2], state.currentColor[3]);
+
+    Context& ctx = Context::instance();
+    auto& drawList = ctx.getDrawList();
+
+    // Always use 3D rendering for the 3D overload of ofDrawLine
+    // Use valid default normal (0, 0, 1)
+    render::Vertex3D vertices[2];
+    vertices[0] = render::Vertex3D(x1, y1, z1, 0, 0, 1, 0.0f, 0.0f, color.x, color.y, color.z, color.w);
+    vertices[1] = render::Vertex3D(x2, y2, z2, 0, 0, 1, 1.0f, 0.0f, color.x, color.y, color.z, color.w);
+
+    uint32_t vtxOffset = drawList.addVertices3D(vertices, 2);
+
+    render::DrawCommand3D cmd;
+    cmd.vertexOffset = vtxOffset;
+    cmd.vertexCount = 2;
+    cmd.indexOffset = 0;
+    cmd.indexCount = 0;  // Non-indexed draw
+    cmd.primitiveType = render::PrimitiveType::Line;
+    cmd.blendMode = static_cast<render::BlendMode>(state.blendMode);
+    cmd.texture = nullptr;
+
+    // Get view matrix from Context (same approach as submit3DGeometry)
+    simd_float4x4 viewMatrix = ctx.getViewMatrix();
+
+    // Model matrix from current transform
+    auto& m = state.currentMatrix;
+    simd_float4x4 modelMatrix = simd_matrix(
+        simd_make_float4(m(0,0), m(1,0), m(2,0), m(3,0)),
+        simd_make_float4(m(0,1), m(1,1), m(2,1), m(3,1)),
+        simd_make_float4(m(0,2), m(1,2), m(2,2), m(3,2)),
+        simd_make_float4(m(0,3), m(1,3), m(2,3), m(3,3))
+    );
+
+    // ModelView = View * Model
+    cmd.modelViewMatrix = simd_mul(viewMatrix, modelMatrix);
+    cmd.projectionMatrix = ctx.getProjectionMatrix();
+
+    // Normal matrix from modelViewMatrix
+    cmd.normalMatrix = simd_matrix(
+        simd_make_float3(cmd.modelViewMatrix.columns[0].x, cmd.modelViewMatrix.columns[0].y, cmd.modelViewMatrix.columns[0].z),
+        simd_make_float3(cmd.modelViewMatrix.columns[1].x, cmd.modelViewMatrix.columns[1].y, cmd.modelViewMatrix.columns[1].z),
+        simd_make_float3(cmd.modelViewMatrix.columns[2].x, cmd.modelViewMatrix.columns[2].y, cmd.modelViewMatrix.columns[2].z)
+    );
+
+    cmd.depthTestEnabled = state.depthTestEnabled;
+    cmd.depthWriteEnabled = state.depthWriteEnabled;
+    cmd.cullBackFace = false;
+    cmd.useLighting = false;
+    cmd.lightCount = 0;
 
     drawList.addCommand(cmd);
 }

@@ -77,7 +77,7 @@ targets:
 ```cpp
 // 直接 include (addon は oflike-metal に含まれる)
 #include <addons/core/ofxOsc/ofxOsc.h>
-#include <addons/native/ofxSharp/ofxSharp.h>
+#include <addons/apple_native/ofxSharp/ofxSharp.h>
 
 ofxOscSender sender;
 ofxSharp sharp;

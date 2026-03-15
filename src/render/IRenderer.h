@@ -211,6 +211,12 @@ public:
      */
     virtual void* getDevice() const = 0;
 
+    /**
+     * Get the command queue for async operations.
+     * @return Command queue handle (e.g., id<MTLCommandQueue> for Metal), or nullptr if not available
+     */
+    virtual void* getCommandQueue() const { return nullptr; }
+
     // ========================================================================
     // Information
     // ========================================================================

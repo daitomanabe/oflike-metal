@@ -1,287 +1,136 @@
 #include "ofxOscReceiver.h"
-#include <osc/OscPacketListener.h>
-#include <osc/OscReceivedElements.h>
-#include <ip/UdpSocket.h>
-#include <queue>
-#include <mutex>
+#include "oscpack/ip/UdpSocket.h"
+#include "oscpack/osc/OscReceivedElements.h"
+#include "oscpack/osc/OscPacketListener.h"
 #include <thread>
+#include <mutex>
+#include <queue>
 #include <atomic>
+#include <iostream>
 
-// Platform-specific networking headers for multicast
-#if defined(__APPLE__) || defined(__linux__)
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
-#include <unistd.h>
-#include <cstring>
-#endif
-
-// Internal packet listener that converts oscpack messages to ofxOscMessage
-class OscListener : public osc::OscPacketListener {
+class OscPacketHandler : public osc::OscPacketListener {
 public:
-    std::queue<ofxOscMessage> messageQueue;
-    std::mutex queueMutex;
-
-protected:
     void ProcessMessage(const osc::ReceivedMessage& m, const IpEndpointName& /*remoteEndpoint*/) override {
-        ofxOscMessage msg;
-        msg.setAddress(m.AddressPattern());
-
         try {
-            // Parse all arguments
-            for (osc::ReceivedMessage::const_iterator arg = m.ArgumentsBegin();
-                 arg != m.ArgumentsEnd(); ++arg) {
+            ofxOscMessage msg;
+            msg.setAddress(m.AddressPattern());
 
-                if (arg->IsInt32()) {
-                    msg.addIntArg(arg->AsInt32());
-                }
-                else if (arg->IsInt64()) {
-                    msg.addInt64Arg(arg->AsInt64());
-                }
-                else if (arg->IsFloat()) {
-                    msg.addFloatArg(arg->AsFloat());
-                }
-                else if (arg->IsDouble()) {
-                    msg.addDoubleArg(arg->AsDouble());
-                }
-                else if (arg->IsString()) {
-                    msg.addStringArg(arg->AsString());
-                }
-                else if (arg->IsBlob()) {
-                    const void* blobData;
-                    osc::osc_bundle_element_size_t blobSize;
-                    arg->AsBlob(blobData, blobSize);
-                    msg.addBlobArg(blobData, blobSize);
-                }
-                else if (arg->IsChar()) {
-                    msg.addCharArg(arg->AsChar());
-                }
-                else if (arg->IsBool()) {
-                    msg.addBoolArg(arg->AsBool());
-                }
-                else if (arg->IsNil()) {
-                    msg.addNoneArg();
-                }
-                else if (arg->IsInfinitum()) {
-                    msg.addTriggerArg();
-                }
-                else if (arg->IsTimeTag()) {
-                    msg.addTimeTagArg(arg->AsTimeTag());
-                }
-                else if (arg->IsRgbaColor()) {
-                    msg.addRgbaColorArg(arg->AsRgbaColor());
-                }
-                else if (arg->IsMidiMessage()) {
-                    msg.addMidiMessageArg(arg->AsMidiMessage());
+            for (auto it = m.ArgumentsBegin(); it != m.ArgumentsEnd(); ++it) {
+                if (it->IsInt32()) {
+                    msg.addIntArg(it->AsInt32());
+                } else if (it->IsInt64()) {
+                    msg.addInt64Arg(it->AsInt64());
+                } else if (it->IsFloat()) {
+                    msg.addFloatArg(it->AsFloat());
+                } else if (it->IsDouble()) {
+                    msg.addDoubleArg(it->AsDouble());
+                } else if (it->IsString()) {
+                    msg.addStringArg(it->AsString());
+                } else if (it->IsBool()) {
+                    msg.addBoolArg(it->AsBool());
                 }
             }
 
-            // Add to queue
-            std::lock_guard<std::mutex> lock(queueMutex);
-            messageQueue.push(msg);
-
+            std::lock_guard<std::mutex> lock(mutex_);
+            messages_.push(msg);
         } catch (const osc::Exception& e) {
-            // Silently ignore malformed messages
+            std::cerr << "[ofxOscReceiver] Error parsing message: " << e.what() << std::endl;
         }
     }
+
+    bool hasMessages() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return !messages_.empty();
+    }
+
+    bool getNextMessage(ofxOscMessage& msg) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (messages_.empty()) return false;
+        msg = messages_.front();
+        messages_.pop();
+        return true;
+    }
+
+private:
+    mutable std::mutex mutex_;
+    std::queue<ofxOscMessage> messages_;
 };
 
-// Implementation using pImpl pattern to hide oscpack types from public header
-class ofxOscReceiver::Impl {
-public:
-    Impl()
-        : socket_(nullptr)
-        , listener_(nullptr)
-        , isSetup_(false)
-        , isListening_(false)
-        , port_(0) {
-    }
+struct ofxOscReceiver::Impl {
+    std::unique_ptr<UdpListeningReceiveSocket> socket;
+    std::unique_ptr<OscPacketHandler> handler;
+    std::unique_ptr<std::thread> listenerThread;
+    std::atomic<bool> running{false};
 
     ~Impl() {
-        shutdown();
-    }
-
-    bool setup(int port) {
-        shutdown();
-
-        try {
-            port_ = port;
-
-            // Create listener
-            listener_ = new OscListener();
-
-            // Create socket bound to the specified port
-            socket_ = new UdpListeningReceiveSocket(
-                IpEndpointName(IpEndpointName::ANY_ADDRESS, port),
-                listener_
-            );
-
-            isSetup_ = true;
-            return true;
-        } catch (const std::exception& e) {
-            shutdown();
-            return false;
-        }
-    }
-
-    bool setupMulticast(const std::string& multicastGroup, int port) {
-        shutdown();
-
-        try {
-            port_ = port;
-            multicastGroup_ = multicastGroup;
-
-            // Create listener
-            listener_ = new OscListener();
-
-            // For multicast, bind to the multicast address directly
-            // oscpack's UdpSocket will handle the socket creation
-            IpEndpointName endpoint(multicastGroup.c_str(), port);
-            socket_ = new UdpListeningReceiveSocket(endpoint, listener_);
-
-            // Note: oscpack doesn't provide direct multicast group joining API
-            // For full multicast support, applications should:
-            // 1. Use standard UDP receiver on the multicast port
-            // 2. Configure network layer to join multicast group externally
-            // 3. Or use platform-specific socket options before binding
-            //
-            // This implementation provides basic multicast reception by binding
-            // to the multicast address. For production use, consider extending
-            // oscpack or using a custom UdpSocket implementation with IP_ADD_MEMBERSHIP.
-
-            isSetup_ = true;
-            return true;
-        } catch (const std::exception& e) {
-            shutdown();
-            return false;
-        }
+        stop();
     }
 
     void start() {
-        if (!isSetup_ || isListening_ || !socket_) {
-            return;
-        }
+        if (running) return;
+        if (!socket) return;
 
-        isListening_ = true;
-        shouldStop_ = false;
-
-        // Start listener thread
-        listenerThread_ = std::thread([this]() {
+        running = true;
+        listenerThread = std::make_unique<std::thread>([this]() {
             try {
-                // Run the socket's receive loop
-                // This blocks until AsynchronousBreak() is called
-                while (!shouldStop_) {
-                    socket_->Run();
-                    if (shouldStop_) break;
-                }
+                socket->Run();
             } catch (const std::exception& e) {
-                // Thread terminated
+                std::cerr << "[ofxOscReceiver] Listener error: " << e.what() << std::endl;
             }
-            isListening_ = false;
+            running = false;
         });
     }
 
     void stop() {
-        if (!isListening_ || !socket_) {
-            return;
+        if (!running) return;
+        running = false;
+        if (socket) {
+            socket->AsynchronousBreak();
         }
-
-        shouldStop_ = true;
-
-        // Break the socket's receive loop
-        socket_->AsynchronousBreak();
-
-        // Wait for thread to finish
-        if (listenerThread_.joinable()) {
-            listenerThread_.join();
+        if (listenerThread && listenerThread->joinable()) {
+            listenerThread->join();
         }
-
-        isListening_ = false;
+        listenerThread.reset();
     }
-
-    void shutdown() {
-        stop();
-
-        if (socket_) {
-            delete socket_;
-            socket_ = nullptr;
-        }
-
-        if (listener_) {
-            std::lock_guard<std::mutex> lock(listener_->queueMutex);
-            // Clear the queue
-            while (!listener_->messageQueue.empty()) {
-                listener_->messageQueue.pop();
-            }
-            delete listener_;
-            listener_ = nullptr;
-        }
-
-        isSetup_ = false;
-    }
-
-    bool hasWaitingMessages() const {
-        if (!listener_) return false;
-        std::lock_guard<std::mutex> lock(listener_->queueMutex);
-        return !listener_->messageQueue.empty();
-    }
-
-    bool getNextMessage(ofxOscMessage& message) {
-        if (!listener_) return false;
-
-        std::lock_guard<std::mutex> lock(listener_->queueMutex);
-        if (listener_->messageQueue.empty()) {
-            return false;
-        }
-
-        message = listener_->messageQueue.front();
-        listener_->messageQueue.pop();
-        return true;
-    }
-
-    size_t getNumWaitingMessages() const {
-        if (!listener_) return 0;
-        std::lock_guard<std::mutex> lock(listener_->queueMutex);
-        return listener_->messageQueue.size();
-    }
-
-    bool isSetup() const { return isSetup_; }
-    bool isListening() const { return isListening_; }
-    int getPort() const { return port_; }
-
-private:
-    UdpListeningReceiveSocket* socket_;
-    OscListener* listener_;
-    std::thread listenerThread_;
-    std::atomic<bool> shouldStop_;
-    bool isSetup_;
-    bool isListening_;
-    int port_;
-    std::string multicastGroup_;
 };
 
-// Public API implementation
-ofxOscReceiver::ofxOscReceiver()
-    : impl_(new Impl()) {
+ofxOscReceiver::ofxOscReceiver() : impl_(std::make_unique<Impl>()) {
 }
 
-ofxOscReceiver::~ofxOscReceiver() {
+ofxOscReceiver::~ofxOscReceiver() = default;
+
+ofxOscReceiver::ofxOscReceiver(ofxOscReceiver&& other) noexcept
+    : impl_(std::move(other.impl_))
+    , port_(other.port_) {
+    other.port_ = 0;
+}
+
+ofxOscReceiver& ofxOscReceiver::operator=(ofxOscReceiver&& other) noexcept {
+    if (this != &other) {
+        impl_ = std::move(other.impl_);
+        port_ = other.port_;
+        other.port_ = 0;
+    }
+    return *this;
 }
 
 bool ofxOscReceiver::setup(int port) {
-    return impl_->setup(port);
-}
+    shutdown();
 
-bool ofxOscReceiver::isSetup() const {
-    return impl_->isSetup();
-}
+    port_ = port;
+    impl_->handler = std::make_unique<OscPacketHandler>();
 
-bool ofxOscReceiver::setupMulticast(const std::string& multicastGroup, int port) {
-    return impl_->setupMulticast(multicastGroup, port);
-}
-
-int ofxOscReceiver::getPort() const {
-    return impl_->getPort();
+    try {
+        impl_->socket = std::make_unique<UdpListeningReceiveSocket>(
+            IpEndpointName(IpEndpointName::ANY_ADDRESS, port),
+            impl_->handler.get()
+        );
+        std::cout << "[ofxOscReceiver] Setup complete: listening on port " << port << std::endl;
+        return true;
+    } catch (const std::exception& e) {
+        std::cerr << "[ofxOscReceiver] Setup failed: " << e.what() << std::endl;
+        return false;
+    }
 }
 
 void ofxOscReceiver::start() {
@@ -292,22 +141,23 @@ void ofxOscReceiver::stop() {
     impl_->stop();
 }
 
-bool ofxOscReceiver::isListening() const {
-    return impl_->isListening();
+void ofxOscReceiver::shutdown() {
+    impl_->stop();
+    impl_->socket.reset();
+    impl_->handler.reset();
+    port_ = 0;
 }
 
 bool ofxOscReceiver::hasWaitingMessages() const {
-    return impl_->hasWaitingMessages();
+    if (!impl_->handler) return false;
+    return impl_->handler->hasMessages();
 }
 
 bool ofxOscReceiver::getNextMessage(ofxOscMessage& message) {
-    return impl_->getNextMessage(message);
+    if (!impl_->handler) return false;
+    return impl_->handler->getNextMessage(message);
 }
 
-size_t ofxOscReceiver::getNumWaitingMessages() const {
-    return impl_->getNumWaitingMessages();
-}
-
-void ofxOscReceiver::shutdown() {
-    impl_->shutdown();
+bool ofxOscReceiver::isListening() const {
+    return impl_->running;
 }

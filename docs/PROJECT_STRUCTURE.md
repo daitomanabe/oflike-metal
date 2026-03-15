@@ -139,8 +139,8 @@ addons/
 ```
 
 **使用方法**:
-- Core Addons は oflike-metal に含まれる (`src/addons/core/`)
-- Apple Native Addons も oflike-metal に含まれる (`src/addons/native/`)
+- Core Addons は oflike-metal に含まれる (`addons/core/`)
+- Apple Native Addons も oflike-metal に含まれる (`addons/apple_native/`)
 - このフォルダはプロジェクト固有またはカスタム addon 用
 
 **ビルド設定**:

@@ -344,17 +344,70 @@ void ofMesh::draw() const {
 }
 
 void ofMesh::drawWireframe() const {
-    // Save current mode
-    ofPrimitiveMode savedMode = mode_;
+    // For triangle meshes, we need to extract edges and draw them as lines
+    // Simply changing mode to LINES doesn't work because indices are for triangles
 
-    // Temporarily set to lines mode
-    const_cast<ofMesh*>(this)->mode_ = OF_PRIMITIVE_LINES;
+    if (mode_ == OF_PRIMITIVE_TRIANGLES) {
+        // Extract triangle edges and draw as lines
+        if (hasIndices()) {
+            // Indexed mesh: iterate through index triplets
+            for (size_t i = 0; i + 2 < indices_.size(); i += 3) {
+                uint32_t i0 = indices_[i];
+                uint32_t i1 = indices_[i + 1];
+                uint32_t i2 = indices_[i + 2];
 
-    // Draw
-    draw();
+                if (i0 < vertices_.size() && i1 < vertices_.size() && i2 < vertices_.size()) {
+                    const ofVec3f& v0 = vertices_[i0];
+                    const ofVec3f& v1 = vertices_[i1];
+                    const ofVec3f& v2 = vertices_[i2];
 
-    // Restore mode
-    const_cast<ofMesh*>(this)->mode_ = savedMode;
+                    // Get colors if available
+                    ofColor c0 = hasColors() && i0 < colors_.size() ? colors_[i0] : ofColor(255);
+                    ofColor c1 = hasColors() && i1 < colors_.size() ? colors_[i1] : ofColor(255);
+                    ofColor c2 = hasColors() && i2 < colors_.size() ? colors_[i2] : ofColor(255);
+
+                    // Draw 3 edges of the triangle with vertex colors
+                    ofSetColor(c0); ofDrawLine(v0.x, v0.y, v0.z, v1.x, v1.y, v1.z);
+                    ofSetColor(c1); ofDrawLine(v1.x, v1.y, v1.z, v2.x, v2.y, v2.z);
+                    ofSetColor(c2); ofDrawLine(v2.x, v2.y, v2.z, v0.x, v0.y, v0.z);
+                }
+            }
+        } else {
+            // Non-indexed mesh: iterate through vertex triplets
+            for (size_t i = 0; i + 2 < vertices_.size(); i += 3) {
+                const ofVec3f& v0 = vertices_[i];
+                const ofVec3f& v1 = vertices_[i + 1];
+                const ofVec3f& v2 = vertices_[i + 2];
+
+                // Get colors if available
+                ofColor c0 = hasColors() && i < colors_.size() ? colors_[i] : ofColor(255);
+                ofColor c1 = hasColors() && i + 1 < colors_.size() ? colors_[i + 1] : ofColor(255);
+                ofColor c2 = hasColors() && i + 2 < colors_.size() ? colors_[i + 2] : ofColor(255);
+
+                // Draw 3 edges of the triangle with vertex colors
+                ofSetColor(c0); ofDrawLine(v0.x, v0.y, v0.z, v1.x, v1.y, v1.z);
+                ofSetColor(c1); ofDrawLine(v1.x, v1.y, v1.z, v2.x, v2.y, v2.z);
+                ofSetColor(c2); ofDrawLine(v2.x, v2.y, v2.z, v0.x, v0.y, v0.z);
+            }
+        }
+    } else if (mode_ == OF_PRIMITIVE_TRIANGLE_STRIP) {
+        // Triangle strip: each vertex after the first two forms a triangle
+        for (size_t i = 0; i + 2 < vertices_.size(); ++i) {
+            const ofVec3f& v0 = vertices_[i];
+            const ofVec3f& v1 = vertices_[i + 1];
+            const ofVec3f& v2 = vertices_[i + 2];
+
+            ofDrawLine(v0.x, v0.y, v0.z, v1.x, v1.y, v1.z);
+            ofDrawLine(v1.x, v1.y, v1.z, v2.x, v2.y, v2.z);
+            ofDrawLine(v2.x, v2.y, v2.z, v0.x, v0.y, v0.z);
+        }
+    } else if (mode_ == OF_PRIMITIVE_LINE_STRIP || mode_ == OF_PRIMITIVE_LINE_LOOP) {
+        // Already a line-based mode, just draw normally
+        draw();
+    } else {
+        // For other modes (LINES, POINTS), fall back to drawing as-is or skip
+        draw();
+    }
 }
 
 void ofMesh::drawVertices() const {

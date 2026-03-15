@@ -472,7 +472,7 @@ Examples:
         print(f"{'='*60}")
         print(f"\nOutput: {args.output}")
         print(f"\nNext steps:")
-        print(f"  1. Copy model to: src/addons/apple_native/ofxSharp/models/")
+        print(f"  1. Copy model to: addons/apple_native/ofxSharp/models/")
         print(f"  2. Compile .mlpackage to .mlmodelc (Xcode does this automatically)")
         print(f"  3. Load in ofxSharp:")
         print(f"     Sharp::SharpModel model;")

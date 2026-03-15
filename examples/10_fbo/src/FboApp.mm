@@ -138,6 +138,9 @@ void FboApp::renderToFbo1() {
     ofEnableDepthTest();
     ofEnableLighting();
     light_.enable();
+
+    // Reset color to white for lit primitives (vertex color multiplies lighting result)
+    ofSetColor(255, 255, 255);
     material_.begin();
 
     camera_.begin();
@@ -201,6 +204,9 @@ void FboApp::renderToMultiSampleFbo() {
     ofEnableDepthTest();
     ofEnableLighting();
     light_.enable();
+
+    // Reset color to white for lit primitives (vertex color multiplies lighting result)
+    ofSetColor(255, 255, 255);
     material_.begin();
 
     camera_.begin();
@@ -238,6 +244,9 @@ void FboApp::renderToMultiAttachmentFbo() {
     ofEnableDepthTest();
     ofEnableLighting();
     light_.enable();
+
+    // Reset color to white for lit primitives (vertex color multiplies lighting result)
+    ofSetColor(255, 255, 255);
     material_.begin();
 
     camera_.begin();
@@ -275,6 +284,9 @@ void FboApp::renderToDepthFbo() {
     ofEnableDepthTest();
     ofEnableLighting();
     light_.enable();
+
+    // Reset color to white for lit primitives (vertex color multiplies lighting result)
+    ofSetColor(255, 255, 255);
     material_.begin();
 
     camera_.begin();

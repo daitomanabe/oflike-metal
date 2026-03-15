@@ -78,6 +78,8 @@ void MeshApp::draw() {
     if (lightingEnabled) {
         ofEnableLighting();
         light.enable();
+        // Reset color to white for lit primitives (vertex color multiplies lighting result)
+        ofSetColor(255, 255, 255);
         material.begin();
     }
 

@@ -110,11 +110,13 @@ void EasyCamApp::draw() {
 }
 
 void EasyCamApp::drawScene() {
+    // Reset color to white for lit primitives (vertex color multiplies lighting result)
+    ofSetColor(255, 255, 255);
+
     material_.begin();
 
     // Central large sphere at origin
     ofPushMatrix();
-    ofSetColor(255);
     ofDrawSphere(0, 0, 0, 50);
     ofPopMatrix();
 
@@ -132,7 +134,7 @@ void EasyCamApp::drawScene() {
             sin(angle) * radius
         );
         ofRotateYDeg(time * 30.0f + i * 45.0f);
-        ofSetColor(255);
+        // White vertex color for proper material lighting
         ofDrawBox(30, 30, 30);
         ofPopMatrix();
     }
@@ -141,7 +143,7 @@ void EasyCamApp::drawScene() {
     for (int i = 1; i < 5; i++) {
         ofPushMatrix();
         ofTranslate(presetTargets_[i]);
-        ofSetColor(200, 150 + i * 20, 100);
+        // Keep white for proper material lighting (material provides the color)
         ofDrawSphere(20);
         ofPopMatrix();
     }

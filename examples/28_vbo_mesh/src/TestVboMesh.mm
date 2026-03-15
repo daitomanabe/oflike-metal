@@ -173,6 +173,9 @@ void TestVboMesh::drawStaticMeshTest() {
     if (wireframe) ofNoFill();
     else ofFill();
 
+    // Reset color to white for lit primitives (vertex color multiplies lighting result)
+    ofSetColor(255, 255, 255);
+
     // Draw rotating primitives
     ofPushMatrix();
     ofRotateY(rotationAngle);
@@ -180,20 +183,17 @@ void TestVboMesh::drawStaticMeshTest() {
     // Sphere on left
     ofPushMatrix();
     ofTranslate(-200, 0, 0);
-    ofSetColor(255, 100, 100);
     staticSphere.draw();
     ofPopMatrix();
 
     // Box in center
     ofPushMatrix();
-    ofSetColor(100, 255, 100);
     staticBox.draw();
     ofPopMatrix();
 
     // Cone on right
     ofPushMatrix();
     ofTranslate(200, 0, 0);
-    ofSetColor(100, 100, 255);
     staticCone.draw();
     ofPopMatrix();
 
@@ -212,9 +212,11 @@ void TestVboMesh::drawDynamicMeshTest() {
     if (wireframe) ofNoFill();
     else ofFill();
 
+    // Reset color to white for lit primitives (vertex color multiplies lighting result)
+    ofSetColor(255, 255, 255);
+
     ofPushMatrix();
     ofRotateY(rotationAngle);
-    ofSetColor(255, 200, 100);
     dynamicMesh.draw();
     ofPopMatrix();
 
@@ -231,23 +233,23 @@ void TestVboMesh::drawInstancedTest() {
     if (wireframe) ofNoFill();
     else ofFill();
 
+    // Reset color to white for lit primitives (vertex color multiplies lighting result)
+    ofSetColor(255, 255, 255);
+
     // Simplified: just draw 3 spheres at different positions
     ofPushMatrix();
     ofRotateY(rotationAngle * 0.5f);
 
-    ofSetColor(255, 100, 100);
     ofPushMatrix();
     ofTranslate(-150, 0, 0);
     staticSphere.draw();
     ofPopMatrix();
 
-    ofSetColor(100, 255, 100);
     ofPushMatrix();
     ofTranslate(0, 0, 0);
     staticSphere.draw();
     ofPopMatrix();
 
-    ofSetColor(100, 100, 255);
     ofPushMatrix();
     ofTranslate(150, 0, 0);
     staticSphere.draw();
@@ -268,20 +270,21 @@ void TestVboMesh::drawComparisonTest() {
     if (wireframe) ofNoFill();
     else ofFill();
 
+    // Reset color to white for lit primitives (vertex color multiplies lighting result)
+    ofSetColor(255, 255, 255);
+
     ofPushMatrix();
     ofRotateY(rotationAngle);
 
     // VboMesh on left
     ofPushMatrix();
     ofTranslate(-150, 0, 0);
-    ofSetColor(100, 255, 100);
     staticSphere.draw();
     ofPopMatrix();
 
     // ofMesh on right
     ofPushMatrix();
     ofTranslate(150, 0, 0);
-    ofSetColor(255, 100, 100);
     sourceMesh.draw();
     ofPopMatrix();
 

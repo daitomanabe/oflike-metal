@@ -1022,26 +1022,13 @@ bool MetalRenderer::Impl::executeDraw3D(const DrawCommand3D& cmd, const DrawList
             }
         }
 
-        // Upload vertex data to buffer
-        const Vertex3D* vertices = drawList.getVertex3DData();
-        if (!vertices || cmd.vertexCount == 0) {
+        // Vertex data was already uploaded in executeDrawList at offset 0
+        // Use cmd.vertexOffset as vertexStart in draw calls
+        id<MTLBuffer> currentBuffer = vertexBuffer3D[currentFrameIndex];
+        if (cmd.vertexCount == 0) {
             NSLog(@"MetalRenderer: No vertices to draw in draw3D");
             return false;
         }
-
-        const size_t vertexDataSize = cmd.vertexCount * sizeof(Vertex3D);
-        const size_t bufferOffset = cmd.vertexOffset * sizeof(Vertex3D);
-
-        // Check buffer bounds
-        if (bufferOffset + vertexDataSize > kMaxVertices3D * sizeof(Vertex3D)) {
-            NSLog(@"MetalRenderer: Vertex data exceeds buffer size in draw3D");
-            return false;
-        }
-
-        // Copy vertex data into current frame's buffer
-        id<MTLBuffer> currentBuffer = vertexBuffer3D[currentFrameIndex];
-        uint8_t* bufferPtr = (uint8_t*)[currentBuffer contents];
-        memcpy(bufferPtr + bufferOffset, vertices + cmd.vertexOffset, vertexDataSize);
 
         // Use lighting state captured at command creation time
         bool useLighting = cmd.useLighting;
@@ -1057,8 +1044,8 @@ bool MetalRenderer::Impl::executeDraw3D(const DrawCommand3D& cmd, const DrawList
             [currentEncoder setRenderPipelineState:pipeline3D[blendIndex]];
         }
 
-        // Set vertex buffer
-        [currentEncoder setVertexBuffer:currentBuffer offset:bufferOffset atIndex:0];
+        // Set vertex buffer at offset 0 (data already uploaded by executeDrawList)
+        [currentEncoder setVertexBuffer:currentBuffer offset:0 atIndex:0];
 
         if (useLighting) {
             // Lighting uniforms (matches LightingUniforms in Lighting.metal)
@@ -1195,20 +1182,22 @@ bool MetalRenderer::Impl::executeDraw3D(const DrawCommand3D& cmd, const DrawList
                 return false;
             }
 
-            // Copy index data into current frame's buffer
+            // Index data was already uploaded in executeDrawList
+            // Use baseVertex to offset vertex indices since all vertex data is at buffer offset 0
             id<MTLBuffer> currentIndexBuffer = indexBuffer[currentFrameIndex];
-            uint8_t* indexBufferPtr = (uint8_t*)[currentIndexBuffer contents];
-            memcpy(indexBufferPtr + indexBufferOffset, indices + cmd.indexOffset, indexDataSize);
 
             [currentEncoder drawIndexedPrimitives:mtlPrimitive
                                        indexCount:cmd.indexCount
                                         indexType:MTLIndexTypeUInt32
                                       indexBuffer:currentIndexBuffer
-                                indexBufferOffset:indexBufferOffset];
+                                indexBufferOffset:indexBufferOffset
+                                    instanceCount:1
+                                       baseVertex:cmd.vertexOffset
+                                     baseInstance:0];
         } else {
-            // Non-indexed draw
+            // Non-indexed draw - use vertexOffset as vertexStart since all data is at buffer offset 0
             [currentEncoder drawPrimitives:mtlPrimitive
-                               vertexStart:0
+                               vertexStart:cmd.vertexOffset
                                vertexCount:cmd.vertexCount];
         }
 
@@ -1666,6 +1655,10 @@ double MetalRenderer::getLastGPUTime() const {
 
 void* MetalRenderer::getDevice() const {
     return (__bridge void*)impl_->device;
+}
+
+void* MetalRenderer::getCommandQueue() const {
+    return (__bridge void*)impl_->commandQueue;
 }
 
 } // namespace metal

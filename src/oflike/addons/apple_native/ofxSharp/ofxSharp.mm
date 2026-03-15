@@ -127,7 +127,7 @@ public:
                 // If not found in bundle, try relative to data folder
                 if (!modelPathNS) {
                     // Try addon directory
-                    NSString* addonPath = [NSString stringWithFormat:@"%s/src/addons/apple_native/ofxSharp/models/%@",
+                    NSString* addonPath = [NSString stringWithFormat:@"%s/addons/apple_native/ofxSharp/models/%@",
                                           ofFilePath::getCurrentExeDir().c_str(), modelName];
                     if ([[NSFileManager defaultManager] fileExistsAtPath:addonPath]) {
                         modelPathNS = addonPath;

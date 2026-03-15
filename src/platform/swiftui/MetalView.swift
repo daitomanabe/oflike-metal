@@ -293,24 +293,24 @@ private class MouseTrackingMTKView: MTKView {
         case 44: return 47  // /
         case 47: return 46  // .
         case 50: return 96  // `
-        // Arrow keys (use OF key codes)
-        case 123: return 0x100 + 1  // Left arrow
-        case 124: return 0x100 + 2  // Right arrow
-        case 125: return 0x100 + 3  // Down arrow
-        case 126: return 0x100 + 4  // Up arrow
-        // Function keys
-        case 122: return 0x100 + 10 // F1
-        case 120: return 0x100 + 11 // F2
-        case 99:  return 0x100 + 12 // F3
-        case 118: return 0x100 + 13 // F4
-        case 96:  return 0x100 + 14 // F5
-        case 97:  return 0x100 + 15 // F6
-        case 98:  return 0x100 + 16 // F7
-        case 100: return 0x100 + 17 // F8
-        case 101: return 0x100 + 18 // F9
-        case 109: return 0x100 + 19 // F10
-        case 103: return 0x100 + 20 // F11
-        case 111: return 0x100 + 21 // F12
+        // Arrow keys - match OF_KEY constants in ofEvents.h
+        case 123: return 57419  // Left arrow (OF_KEY_LEFT)
+        case 124: return 57421  // Right arrow (OF_KEY_RIGHT)
+        case 125: return 57359  // Down arrow (OF_KEY_DOWN)
+        case 126: return 57357  // Up arrow (OF_KEY_UP)
+        // Function keys - match OF_KEY_F* constants in ofEvents.h
+        case 122: return 57344  // F1 (OF_KEY_F1)
+        case 120: return 57345  // F2 (OF_KEY_F2)
+        case 99:  return 57346  // F3 (OF_KEY_F3)
+        case 118: return 57347  // F4 (OF_KEY_F4)
+        case 96:  return 57348  // F5 (OF_KEY_F5)
+        case 97:  return 57349  // F6 (OF_KEY_F6)
+        case 98:  return 57350  // F7 (OF_KEY_F7)
+        case 100: return 57351  // F8 (OF_KEY_F8)
+        case 101: return 57352  // F9 (OF_KEY_F9)
+        case 109: return 57353  // F10 (OF_KEY_F10)
+        case 103: return 57354  // F11 (OF_KEY_F11)
+        case 111: return 57355  // F12 (OF_KEY_F12)
         default: return keyCode + 0x200  // Unknown: mark as raw keyCode
         }
     }
@@ -584,11 +584,12 @@ class MetalViewCoordinator: NSObject, MTKViewDelegate, ObservableObject, MouseEv
             bridge?.getPerformanceStats(&drawCalls, vertices: &vertices, gpuTime: &gpuTime)
 
             // Phase 11.2: Update global PerformanceStats
-            PerformanceStats.shared.updateFrame(
-                drawCalls: drawCalls,
-                vertices: vertices,
-                gpuTime: gpuTime
-            )
+            // Note: PerformanceMonitor.swift needs to be added to project
+            // PerformanceStats.shared.updateFrame(
+            //     drawCalls: drawCalls,
+            //     vertices: vertices,
+            //     gpuTime: gpuTime
+            // )
         }
     }
 }

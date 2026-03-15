@@ -90,15 +90,29 @@ file(GLOB_RECURSE OFLIKE_SOURCES
     src/oflike/*.mm
 )
 
+# Rebuild baseline: keep oflike API sources, but do not compile the legacy addon tree
+# from src/oflike/addons. Canonical addons now live under top-level addons/.
+list(FILTER OFLIKE_SOURCES EXCLUDE REGEX ".*/src/oflike/addons/.*")
+list(FILTER OFLIKE_SOURCES EXCLUDE REGEX ".*conflicted copy.*")
+
 # Exclude incomplete addons
 list(FILTER OFLIKE_SOURCES EXCLUDE REGEX ".*apple_native.*")
 list(FILTER OFLIKE_SOURCES EXCLUDE REGEX ".*ofxOpenCv.*")
 
 # Core addons only (excluding apple_native/ofxSharp which has incomplete implementation)
 file(GLOB_RECURSE ADDON_CORE_SOURCES
-    src/addons/core/**/*.cpp
-    src/addons/core/**/*.mm
+    addons/core/*.cpp
+    addons/core/*.mm
 )
+
+if(CMAKE_Swift_COMPILER)
+    file(GLOB_RECURSE ADDON_CORE_SWIFT_SOURCES
+        addons/core/*.swift
+    )
+    list(APPEND ADDON_CORE_SOURCES ${ADDON_CORE_SWIFT_SOURCES})
+endif()
+
+list(FILTER ADDON_CORE_SOURCES EXCLUDE REGEX ".*conflicted copy.*")
 set(ADDON_SOURCES ${ADDON_CORE_SOURCES})
 
 # Main oflike-metal library
@@ -128,8 +142,8 @@ target_include_directories(oflike-metal PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/platform
     ${CMAKE_CURRENT_SOURCE_DIR}/src/render
     ${CMAKE_CURRENT_SOURCE_DIR}/src/oflike
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/addons/core
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/addons/apple_native
+    ${CMAKE_CURRENT_SOURCE_DIR}/addons/core
+    ${CMAKE_CURRENT_SOURCE_DIR}/addons/apple_native
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party
 )
 

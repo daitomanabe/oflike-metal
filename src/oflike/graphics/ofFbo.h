@@ -116,8 +116,14 @@ public:
     /// \return true if allocated, false otherwise
     bool isAllocated() const;
 
-    /// \brief Clear FBO and free GPU memory
+    /// \brief Clear FBO contents (fill with transparent black)
+    /// \details This clears the pixel data but does NOT deallocate the FBO.
+    /// Use deallocate() to free GPU memory.
     void clear();
+
+    /// \brief Deallocate FBO and free GPU memory
+    /// \details This releases all GPU resources. Call allocate() to use the FBO again.
+    void deallocate();
 
     // ========================================================================
     // Rendering

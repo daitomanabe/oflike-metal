@@ -1,66 +1,75 @@
 #pragma once
 
-// ofxNeuralEngine - Machine Learning and Computer Vision with Core ML and Vision
-//
-// This addon provides easy-to-use interfaces for:
-// - Image Classification (Phase 26.1) ✅
-// - Pose Estimation (Phase 26.2) ✅
-// - Depth Estimation (Phase 26.3) ✅
-// - Style Transfer (Phase 26.4) ✅
-// - Person Segmentation (Phase 26.5) ✅
-// - Generic Core ML Models (Phase 26.6) ✅
-//
-// All powered by Apple's Core ML and Vision frameworks with Neural Engine acceleration.
-//
-// Example usage:
-//   #include "ofxNeuralEngine.h"
-//
-//   // Image classification
-//   ofxNeuralEngine::ImageClassifier classifier;
-//   classifier.load("MobileNetV3.mlmodelc");
-//   auto results = classifier.classify(myImage);
-//
-//   // Pose estimation
-//   ofxNeuralEngine::PoseEstimator poseEstimator;
-//   poseEstimator.setup();
-//   auto poses = poseEstimator.estimate(myImage);
-//   poseEstimator.drawSkeletons(poses, width, height);
-//
-//   // Depth estimation
-//   ofxNeuralEngine::DepthEstimator depthEstimator;
-//   depthEstimator.load("DepthAnything.mlmodelc");
-//   ofPixels depthMap = depthEstimator.estimate(myImage);
-//
-//   // Style transfer
-//   ofxNeuralEngine::StyleTransfer styleTransfer;
-//   styleTransfer.load("CandyStyle.mlmodelc");
-//   ofPixels stylized = styleTransfer.transfer(myImage);
-//
-//   // Generic model (any Core ML model)
-//   ofxNeuralEngine::GenericModel model;
-//   model.load("MyModel.mlmodelc");
-//   model.setInput("image", myImage);
-//   model.setInput("threshold", 0.5f);
-//   model.predict();
-//   auto output = model.getOutputArray("scores");
+/// ofxNeuralEngine - Core ML integration with Neural Engine support
+/// Stub implementation
 
-// Core ML Image Classification
-#include "ImageClassifier.h"
+#include "oflike/image/ofPixels.h"
+#include <string>
+#include <vector>
 
-// Vision Pose Estimation
-#include "PoseEstimator.h"
+namespace oflike {
+namespace NeuralEngine {
 
-// Core ML Depth Estimation
-#include "DepthEstimator.h"
+/// Classification result
+struct ClassificationResult {
+    std::string label;
+    float confidence = 0.0f;
+};
 
-// Core ML Style Transfer
-#include "StyleTransfer.h"
+/// Image classifier using Core ML
+class ImageClassifier {
+public:
+    ImageClassifier() = default;
+    ~ImageClassifier() = default;
 
-// Vision Person Segmentation
-#include "PersonSegmentation.h"
+    /// Load Core ML model
+    /// @param modelPath Path to .mlmodelc directory
+    /// @return true if loaded successfully
+    bool load(const std::string& modelPath) {
+        (void)modelPath;
+        // Stub: model loading would use Core ML APIs
+        loaded_ = false;  // Return false since we don't have actual model
+        return loaded_;
+    }
 
-// Generic Core ML Model
-#include "GenericModel.h"
+    /// Check if model is loaded
+    bool isLoaded() const { return loaded_; }
 
-// Convenience namespace alias
-namespace ofxNeuralEngine = NeuralEngine;
+    /// Check if Neural Engine is supported
+    bool isNeuralEngineSupported() const { return true; }
+
+    /// Classify an image
+    /// @param pixels Input image
+    /// @param topK Number of top results to return
+    /// @return Classification results sorted by confidence
+    std::vector<ClassificationResult> classify(const ofPixels& pixels, int topK = 5) {
+        (void)pixels;
+        std::vector<ClassificationResult> results;
+
+        if (!loaded_) {
+            return results;
+        }
+
+        // Stub: return mock results
+        for (int i = 0; i < topK; ++i) {
+            ClassificationResult result;
+            result.label = "class_" + std::to_string(i);
+            result.confidence = 1.0f / (i + 1);
+            results.push_back(result);
+        }
+
+        return results;
+    }
+
+    /// Get input image size expected by model
+    int getInputWidth() const { return inputWidth_; }
+    int getInputHeight() const { return inputHeight_; }
+
+private:
+    bool loaded_ = false;
+    int inputWidth_ = 224;
+    int inputHeight_ = 224;
+};
+
+} // namespace NeuralEngine
+} // namespace oflike

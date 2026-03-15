@@ -180,7 +180,7 @@ scene.load("scene.sharp");
 2. **Convert to Core ML**:
 
 ```bash
-cd src/addons/apple_native/ofxSharp/scripts/
+cd addons/apple_native/ofxSharp/scripts/
 python convert_to_coreml.py \
   --input sharp_pytorch.pth \
   --output ../models/sharp.mlpackage

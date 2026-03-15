@@ -1,5 +1,7 @@
 #include "Primitives3DApp.h"
 #include <cmath>
+#include <core/Context.h>
+#include <render/DrawList.h>
 
 void Primitives3DApp::setup() {
     ofSetFrameRate(60);
@@ -80,6 +82,9 @@ void Primitives3DApp::draw() {
     camera.begin();
     drawAxes();
 
+    // Reset color to white for lit primitives (vertex color multiplies lighting result)
+    ofSetColor(255, 255, 255);
+
     // Row 1: Box, Sphere, Cylinder
     ofPushMatrix();
     ofTranslate(-150, -100, 0);
@@ -154,7 +159,11 @@ void Primitives3DApp::draw() {
     ofPopMatrix();
 
     camera.end();
+    ofDisableLighting();
     ofDisableDepthTest();
+
+    // Draw debug info (2D overlay)
+    drawDebugInfo();
 }
 
 void Primitives3DApp::drawAxes() {
@@ -174,10 +183,15 @@ void Primitives3DApp::drawAxes() {
 void Primitives3DApp::keyPressed(int key) {
     if (key == ' ') {
         rotating = !rotating;
+        lastKeyInfo = "SPACE -> Rotation: " + std::string(rotating ? "ON" : "OFF");
     } else if (key == 'l' || key == 'L') {
         lightingEnabled = !lightingEnabled;
+        lastKeyInfo = "L -> Lighting: " + std::string(lightingEnabled ? "ON" : "OFF");
     } else if (key == 'w' || key == 'W') {
         wireframeMode = !wireframeMode;
+        lastKeyInfo = "W -> Wireframe: " + std::string(wireframeMode ? "ON" : "OFF");
+    } else {
+        lastKeyInfo = "Key: " + std::string(1, static_cast<char>(key)) + " (" + ofToString(key) + ")";
     }
 }
 
@@ -215,6 +229,64 @@ void Primitives3DApp::mouseScrolled(int x, int y, float scrollX, float scrollY) 
 
 void Primitives3DApp::windowResized(int w, int h) {
     camera.setAspectRatio(static_cast<float>(w) / static_cast<float>(h));
+}
+
+void Primitives3DApp::drawDebugInfo() {
+    auto& drawList = Context::instance().getDrawList();
+    size_t vertex2DCount = drawList.getVertex2DCount();
+    size_t vertex3DCount = drawList.getVertex3DCount();
+    size_t commandCount = drawList.getCommandCount();
+
+    float x = 20;
+    float y = 25;
+
+    ofSetColor(255, 255, 100);
+    ofDrawBitmapString("=== 3D Primitives Debug ===", x, y);
+    y += 18;
+
+    ofSetColor(200, 200, 200);
+    ofDrawBitmapString("FPS: " + ofToString(ofGetFrameRate(), 1), x, y);
+    y += 14;
+
+    ofDrawBitmapString("2D Vertices: " + ofToString(vertex2DCount), x, y);
+    y += 14;
+
+    ofDrawBitmapString("3D Vertices: " + ofToString(vertex3DCount), x, y);
+    y += 14;
+
+    ofDrawBitmapString("Draw Commands: " + ofToString(commandCount), x, y);
+    y += 18;
+
+    ofSetColor(100, 255, 100);
+    ofDrawBitmapString("Controls:", x, y);
+    y += 14;
+
+    ofSetColor(180, 180, 180);
+    ofDrawBitmapString("  SPACE: Toggle rotation", x, y);
+    y += 14;
+    ofDrawBitmapString("  W: Toggle wireframe", x, y);
+    y += 14;
+    ofDrawBitmapString("  L: Toggle lighting", x, y);
+    y += 14;
+    ofDrawBitmapString("  Mouse drag: Rotate camera", x, y);
+    y += 14;
+    ofDrawBitmapString("  Scroll: Zoom", x, y);
+    y += 18;
+
+    ofSetColor(255, 200, 100);
+    ofDrawBitmapString("State:", x, y);
+    y += 14;
+
+    ofSetColor(180, 180, 180);
+    ofDrawBitmapString("  Rotating: " + std::string(rotating ? "YES" : "NO"), x, y);
+    y += 14;
+    ofDrawBitmapString("  Wireframe: " + std::string(wireframeMode ? "YES" : "NO"), x, y);
+    y += 14;
+    ofDrawBitmapString("  Lighting: " + std::string(lightingEnabled ? "YES" : "NO"), x, y);
+    y += 18;
+
+    ofSetColor(100, 200, 255);
+    ofDrawBitmapString("Last Key: " + lastKeyInfo, x, y);
 }
 
 extern "C" ofBaseApp* ofCreateApp() {

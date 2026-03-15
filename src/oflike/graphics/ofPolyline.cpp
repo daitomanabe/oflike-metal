@@ -133,11 +133,26 @@ void ofPolyline::draw() const {
         return;
     }
 
+    // Check if this is a 2D polyline (all z coordinates are 0)
+    bool is2D = true;
+    for (const auto& v : vertices_) {
+        if (v.z != 0.0f) {
+            is2D = false;
+            break;
+        }
+    }
+
     // Draw line segments between consecutive vertices
     for (size_t i = 0; i < vertices_.size() - 1; ++i) {
         const ofVec3f& v1 = vertices_[i];
         const ofVec3f& v2 = vertices_[i + 1];
-        ofDrawLine(v1.x, v1.y, v1.z, v2.x, v2.y, v2.z);
+        if (is2D) {
+            // Use 2D rendering (no camera required)
+            ofDrawLine(v1.x, v1.y, v2.x, v2.y);
+        } else {
+            // Use 3D rendering (requires camera)
+            ofDrawLine(v1.x, v1.y, v1.z, v2.x, v2.y, v2.z);
+        }
     }
 }
 

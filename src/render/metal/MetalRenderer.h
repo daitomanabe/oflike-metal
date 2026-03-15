@@ -103,6 +103,12 @@ public:
      */
     void* getDevice() const;
 
+    /**
+     * Get the Metal command queue.
+     * @return Metal command queue (id<MTLCommandQueue>) cast to void*
+     */
+    void* getCommandQueue() const override;
+
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

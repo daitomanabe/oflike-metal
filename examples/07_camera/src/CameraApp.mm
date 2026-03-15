@@ -172,6 +172,9 @@ void CameraApp::drawAxes(const ofVec3f& position, float length) {
 }
 
 void CameraApp::drawScene() {
+    // Reset color to white for lit primitives (vertex color multiplies lighting result)
+    ofSetColor(255, 255, 255);
+
     // Draw multiple objects to demonstrate camera viewing
 
     // Center sphere (animated)

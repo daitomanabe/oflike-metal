@@ -133,7 +133,8 @@ struct ofFbo::Impl {
             colorDesc.width = width;
             colorDesc.height = height;
             colorDesc.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
-            colorDesc.storageMode = MTLStorageModePrivate;
+            // Use MTLStorageModeShared to allow CPU readback for readToPixels
+            colorDesc.storageMode = MTLStorageModeShared;
 
             colorTextures.clear();
             textureWrappers.clear();
@@ -223,7 +224,11 @@ struct ofFbo::Impl {
         }
 
         // Phase 7.3: Save current render target state for restore
-        previousRenderTarget = renderer->getDefaultRenderTarget();
+        // NOTE: We save nullptr to indicate "screen rendering" since
+        // setRenderTarget(nullptr) means render to screen in Metal renderer.
+        // getDefaultRenderTarget() returns the drawable texture which would be
+        // treated as an FBO if passed to setRenderTarget.
+        previousRenderTarget = nullptr;  // nullptr = screen
         previousViewport = render::Rect(
             0, 0,
             (float)renderer->getViewportWidth(),
@@ -359,7 +364,7 @@ struct ofFbo::Impl {
             size_t bytesPerPixel = pixels.getBytesPerPixel();
             size_t bytesPerRow = bytesPerPixel * width;
 
-            // Read texture data
+            // Read texture data (requires MTLStorageModeShared)
             MTLRegion region = MTLRegionMake2D(0, 0, width, height);
             [texture getBytes:pixels.getData()
                   bytesPerRow:bytesPerRow
@@ -416,9 +421,15 @@ bool ofFbo::isAllocated() const {
 }
 
 void ofFbo::clear() {
+    // Release/deallocate the FBO
     if (impl_) {
         impl_->release();
     }
+}
+
+void ofFbo::deallocate() {
+    // Same as clear() - releases GPU resources
+    clear();
 }
 
 // ============================================================================

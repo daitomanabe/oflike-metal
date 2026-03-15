@@ -10,6 +10,7 @@
 #include <oflike/lighting/ofMaterial.h>
 #include <oflike/types/ofColor.h>
 #include <oflike/utils/ofUtils.h>
+#include <string>
 
 using namespace oflike;
 
@@ -39,6 +40,9 @@ public:
     float lastMouseX = 0.0f;
     float lastMouseY = 0.0f;
 
+    // Debug info
+    std::string lastKeyInfo = "None";
+
     void setup() override;
     void update() override;
     void draw() override;
@@ -51,4 +55,5 @@ public:
 
 private:
     void drawAxes();
+    void drawDebugInfo();
 };

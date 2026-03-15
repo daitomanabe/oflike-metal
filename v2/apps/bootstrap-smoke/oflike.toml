@@ -1,0 +1,31 @@
+schema_version = 1
+
+[project]
+name = "bootstrap-smoke"
+kind = "app"
+bundle_id = "com.oflike.bootstrap-smoke"
+
+[toolchain]
+backend = "xcodebuild"
+deployment_target = ""
+configuration = ""
+
+[runtime]
+stack = "swiftui-metal-cpp"
+
+[entry]
+cpp = "src/BootstrapSmokeApp.cpp"
+app_class = "BootstrapSmokeApp"
+
+[layout]
+resources = ["resources"]
+data = ["data"]
+
+[features]
+core = [
+    "window",
+    "graphics-2d",
+    "color",
+]
+addons = []
+gates = []

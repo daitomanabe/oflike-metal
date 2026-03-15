@@ -1,202 +1,171 @@
 #include "ofxOscSender.h"
-#include <osc/OscOutboundPacketStream.h>
-#include <ip/UdpSocket.h>
+#include "oscpack/ip/UdpSocket.h"
+#include "oscpack/osc/OscOutboundPacketStream.h"
+#include <iostream>
 #include <cstring>
 
-// Implementation using pImpl pattern to hide oscpack types from public header
-class ofxOscSender::Impl {
-public:
-    Impl() : socket_(nullptr), isSetup_(false), port_(0) {}
+// Buffer size for OSC packets
+static const int OSC_BUFFER_SIZE = 65536;
+
+struct ofxOscSender::Impl {
+    UdpTransmitSocket* socket = nullptr;
+    char buffer[OSC_BUFFER_SIZE];
+
+    Impl() {
+        std::memset(buffer, 0, OSC_BUFFER_SIZE);
+    }
 
     ~Impl() {
-        shutdown();
-    }
-
-    bool setup(const std::string& hostname, int port) {
-        shutdown();
-
-        try {
-            hostname_ = hostname;
-            port_ = port;
-
-            // Create UDP socket
-            socket_ = new UdpTransmitSocket(IpEndpointName(hostname.c_str(), port));
-            isSetup_ = true;
-            return true;
-        } catch (const std::exception& e) {
-            shutdown();
-            return false;
+        if (socket) {
+            delete socket;
+            socket = nullptr;
         }
     }
+};
 
-    void shutdown() {
-        if (socket_) {
-            delete socket_;
-            socket_ = nullptr;
-        }
-        isSetup_ = false;
+ofxOscSender::ofxOscSender() : impl_(std::make_unique<Impl>()) {
+}
+
+ofxOscSender::~ofxOscSender() = default;
+
+ofxOscSender::ofxOscSender(ofxOscSender&& other) noexcept
+    : impl_(std::move(other.impl_))
+    , host_(std::move(other.host_))
+    , port_(other.port_) {
+    other.port_ = 0;
+}
+
+ofxOscSender& ofxOscSender::operator=(ofxOscSender&& other) noexcept {
+    if (this != &other) {
+        impl_ = std::move(other.impl_);
+        host_ = std::move(other.host_);
+        port_ = other.port_;
+        other.port_ = 0;
+    }
+    return *this;
+}
+
+bool ofxOscSender::setup(const std::string& host, int port) {
+    clear();
+
+    host_ = host;
+    port_ = port;
+
+    try {
+        impl_->socket = new UdpTransmitSocket(IpEndpointName(host.c_str(), port));
+        std::cout << "[ofxOscSender] Setup complete: " << host << ":" << port << std::endl;
+        return true;
+    } catch (const std::exception& e) {
+        std::cerr << "[ofxOscSender] Setup failed: " << e.what() << std::endl;
+        return false;
+    }
+}
+
+void ofxOscSender::clear() {
+    if (impl_->socket) {
+        delete impl_->socket;
+        impl_->socket = nullptr;
+    }
+    host_.clear();
+    port_ = 0;
+}
+
+void ofxOscSender::sendMessage(const ofxOscMessage& message) {
+    if (!impl_->socket) {
+        std::cerr << "[ofxOscSender] Cannot send: not connected" << std::endl;
+        return;
     }
 
-    bool sendMessage(const ofxOscMessage& message, bool wrapInBundle) {
-        if (!isSetup_ || !socket_) {
-            return false;
-        }
+    try {
+        osc::OutboundPacketStream p(impl_->buffer, OSC_BUFFER_SIZE);
 
-        try {
-            char buffer[4096];
-            osc::OutboundPacketStream p(buffer, sizeof(buffer));
-
-            if (wrapInBundle) {
-                // Wrap in bundle with immediate time tag
-                p << osc::BeginBundleImmediate;
-                serializeMessage(p, message);
-                p << osc::EndBundle;
-            } else {
-                serializeMessage(p, message);
-            }
-
-            socket_->Send(p.Data(), p.Size());
-            return true;
-        } catch (const std::exception& e) {
-            return false;
-        }
-    }
-
-    bool sendBundle(const ofxOscBundle& bundle) {
-        if (!isSetup_ || !socket_) {
-            return false;
-        }
-
-        try {
-            char buffer[16384];
-            osc::OutboundPacketStream p(buffer, sizeof(buffer));
-
-            serializeBundle(p, bundle);
-
-            socket_->Send(p.Data(), p.Size());
-            return true;
-        } catch (const std::exception& e) {
-            return false;
-        }
-    }
-
-    bool isSetup() const { return isSetup_; }
-    const std::string& getHostname() const { return hostname_; }
-    int getPort() const { return port_; }
-
-private:
-    UdpTransmitSocket* socket_;
-    bool isSetup_;
-    std::string hostname_;
-    int port_;
-
-    void serializeMessage(osc::OutboundPacketStream& p, const ofxOscMessage& message) {
         p << osc::BeginMessage(message.getAddress().c_str());
 
-        for (size_t i = 0; i < message.getNumArgs(); ++i) {
-            auto type = message.getArgType(i);
-            const auto& arg = message.getArgument(i);
-
-            switch (type) {
-                case ofxOscMessage::OFX_OSC_TYPE_INT32:
-                    p << arg.asInt32;
+        for (const auto& arg : message.getArgs()) {
+            switch (arg.getType()) {
+                case ofxOscArgType::OFXOSC_TYPE_INT32:
+                    p << arg.getInt();
                     break;
-                case ofxOscMessage::OFX_OSC_TYPE_INT64:
-                    p << (osc::int64)arg.asInt64;
+                case ofxOscArgType::OFXOSC_TYPE_INT64:
+                    p << (osc::int64)arg.getInt64();
                     break;
-                case ofxOscMessage::OFX_OSC_TYPE_FLOAT:
-                    p << arg.asFloat;
+                case ofxOscArgType::OFXOSC_TYPE_FLOAT:
+                    p << arg.getFloat();
                     break;
-                case ofxOscMessage::OFX_OSC_TYPE_DOUBLE:
-                    p << arg.asDouble;
+                case ofxOscArgType::OFXOSC_TYPE_DOUBLE:
+                    p << arg.getDouble();
                     break;
-                case ofxOscMessage::OFX_OSC_TYPE_STRING:
-                    p << arg.asString.c_str();
+                case ofxOscArgType::OFXOSC_TYPE_STRING:
+                    p << arg.getString().c_str();
                     break;
-                case ofxOscMessage::OFX_OSC_TYPE_BLOB:
-                    p << osc::Blob(arg.asBlob.data(), arg.asBlob.size());
-                    break;
-                case ofxOscMessage::OFX_OSC_TYPE_TRUE:
+                case ofxOscArgType::OFXOSC_TYPE_TRUE:
                     p << true;
                     break;
-                case ofxOscMessage::OFX_OSC_TYPE_FALSE:
+                case ofxOscArgType::OFXOSC_TYPE_FALSE:
                     p << false;
                     break;
-                case ofxOscMessage::OFX_OSC_TYPE_NONE:
-                    p << osc::OscNil;
-                    break;
-                case ofxOscMessage::OFX_OSC_TYPE_TRIGGER:
-                    p << osc::Infinitum;
-                    break;
-                case ofxOscMessage::OFX_OSC_TYPE_TIMETAG:
-                    p << osc::TimeTag(arg.asTimeTag);
-                    break;
-                case ofxOscMessage::OFX_OSC_TYPE_CHAR:
-                    p << arg.asChar;
-                    break;
-                case ofxOscMessage::OFX_OSC_TYPE_RGBA_COLOR:
-                    p << osc::RgbaColor(arg.asRgbaColor);
-                    break;
-                case ofxOscMessage::OFX_OSC_TYPE_MIDI_MESSAGE:
-                    p << osc::MidiMessage(arg.asMidiMessage);
+                default:
                     break;
             }
         }
 
         p << osc::EndMessage;
+
+        impl_->socket->Send(p.Data(), p.Size());
+    } catch (const std::exception& e) {
+        std::cerr << "[ofxOscSender] Send failed: " << e.what() << std::endl;
+    }
+}
+
+void ofxOscSender::sendBundle(const ofxOscBundle& bundle) {
+    if (!impl_->socket) {
+        std::cerr << "[ofxOscSender] Cannot send: not connected" << std::endl;
+        return;
     }
 
-    void serializeBundle(osc::OutboundPacketStream& p, const ofxOscBundle& bundle) {
-        // Convert time tag to oscpack format
-        osc::TimeTag timeTag(bundle.getTimeTag());
-        p << osc::BeginBundle(timeTag);
+    try {
+        osc::OutboundPacketStream p(impl_->buffer, OSC_BUFFER_SIZE);
 
-        // Add messages
-        for (size_t i = 0; i < bundle.getMessageCount(); ++i) {
-            serializeMessage(p, bundle.getMessageAt(i));
-        }
+        p << osc::BeginBundle();
 
-        // Add nested bundles
-        for (size_t i = 0; i < bundle.getBundleCount(); ++i) {
-            serializeBundle(p, bundle.getBundleAt(i));
+        for (const auto& message : bundle.getMessages()) {
+            p << osc::BeginMessage(message.getAddress().c_str());
+
+            for (const auto& arg : message.getArgs()) {
+                switch (arg.getType()) {
+                    case ofxOscArgType::OFXOSC_TYPE_INT32:
+                        p << arg.getInt();
+                        break;
+                    case ofxOscArgType::OFXOSC_TYPE_INT64:
+                        p << (osc::int64)arg.getInt64();
+                        break;
+                    case ofxOscArgType::OFXOSC_TYPE_FLOAT:
+                        p << arg.getFloat();
+                        break;
+                    case ofxOscArgType::OFXOSC_TYPE_DOUBLE:
+                        p << arg.getDouble();
+                        break;
+                    case ofxOscArgType::OFXOSC_TYPE_STRING:
+                        p << arg.getString().c_str();
+                        break;
+                    case ofxOscArgType::OFXOSC_TYPE_TRUE:
+                        p << true;
+                        break;
+                    case ofxOscArgType::OFXOSC_TYPE_FALSE:
+                        p << false;
+                        break;
+                    default:
+                        break;
+                }
+            }
+
+            p << osc::EndMessage;
         }
 
         p << osc::EndBundle;
+
+        impl_->socket->Send(p.Data(), p.Size());
+    } catch (const std::exception& e) {
+        std::cerr << "[ofxOscSender] Send bundle failed: " << e.what() << std::endl;
     }
-};
-
-// Public API implementation
-ofxOscSender::ofxOscSender()
-    : impl_(new Impl()) {
-}
-
-ofxOscSender::~ofxOscSender() {
-}
-
-bool ofxOscSender::setup(const std::string& hostname, int port) {
-    return impl_->setup(hostname, port);
-}
-
-bool ofxOscSender::isSetup() const {
-    return impl_->isSetup();
-}
-
-std::string ofxOscSender::getHostname() const {
-    return impl_->getHostname();
-}
-
-int ofxOscSender::getPort() const {
-    return impl_->getPort();
-}
-
-bool ofxOscSender::sendMessage(const ofxOscMessage& message, bool wrapInBundle) {
-    return impl_->sendMessage(message, wrapInBundle);
-}
-
-bool ofxOscSender::sendBundle(const ofxOscBundle& bundle) {
-    return impl_->sendBundle(bundle);
-}
-
-void ofxOscSender::shutdown() {
-    impl_->shutdown();
 }

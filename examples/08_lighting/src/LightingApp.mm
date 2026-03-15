@@ -182,6 +182,9 @@ void LightingApp::draw() {
 }
 
 void LightingApp::drawScene() {
+    // Reset color to white for lit primitives (vertex color multiplies lighting result)
+    ofSetColor(255, 255, 255);
+
     // Draw ground plane with material
     ofPushMatrix();
     ofTranslate(0, -1, 0);

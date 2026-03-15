@@ -36,7 +36,7 @@ High-performance image classification using Core ML models with Neural Engine ac
 This addon is part of the oflike-metal framework. The addon files are located in:
 
 ```
-src/addons/apple_native/ofxNeuralEngine/
+addons/apple_native/ofxNeuralEngine/
 ├── ImageClassifier.h
 ├── ImageClassifier.mm
 ├── ofxNeuralEngine.h
