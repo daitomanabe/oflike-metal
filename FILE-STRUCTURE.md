@@ -16,6 +16,7 @@
 - `Fabric/`
 - `Fabric Editor/`
 - `Fabric.xcodeproj/`
+- `FILE-STRUCTURE.md`
 - `LICENSE`
 - `Lygia/`
 - `NODES.md`
