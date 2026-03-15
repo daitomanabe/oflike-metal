@@ -10,16 +10,6 @@ Thumbs.db
 .vscode/
 *.swp
 *.swo
-node_modules/
-dist/
-coverage/
-.next/
-.vite/
-__pycache__/
-*.pyc
-.pytest_cache/
-.mypy_cache/
-.venv/
 *.o
 *.obj
 *.a

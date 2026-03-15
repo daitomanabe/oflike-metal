@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vibe VJ システム設計書：CLI駆動型 AI映像シンセサイザー</title>
+    <style>
+        :root {
+            --bg-color: #0a0a0a;
+            --text-color: #f0f0f0;
+            --accent-color: #00ff9d;
+            --font-main: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+        }
+        body {
+            font-family: var(--font-main);
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 2rem;
+            line-height: 1.6;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        header {
+            border-bottom: 1px solid #333;
+            padding-bottom: 1rem;
+            margin-bottom: 2rem;
+        }
+        h1 {
+            font-size: 2.5rem;
+            font-weight: 700;
+            margin: 0;
+            color: var(--accent-color);
+            letter-spacing: -0.05em;
+        }
+        .content {
+            background: #111;
+            padding: 2rem;
+            border-radius: 8px;
+            border: 1px solid #333;
+        }
+        h2 {
+            border-bottom: 1px solid #333;
+            padding-bottom: 0.5rem;
+            margin-top: 1.5rem;
+            color: #ccc;
+        }
+        code {
+            background: #222;
+            padding: 0.2rem 0.4rem;
+            border-radius: 4px;
+            font-family: monospace;
+            color: #ddd;
+        }
+        a {
+            color: var(--accent-color);
+            text-decoration: none;
+        }
+        a:hover {
+            text-decoration: underline;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Vibe VJ システム設計書：CLI駆動型 AI映像シンセサイザー</h1>
+    </header>
+    <main class="content">
+        <p>---</p>
+<h3>1. システム・アーキテクチャ：「脳」と「身体」の分離</h3>
+<p>LLMの処理（数秒）と映像生成（1/60秒）の速度差を埋めるため、システムを完全に2つのプロセスに分離し、OSCとテクスチャ共有プロトコルで接続します。</p>
+<p>* **The Brain (司令塔): Pythonプロセス**</p>
+<p>* **役割:** 自然言語の解釈、論理的推論、**コード生成**、画像生成AIの制御。</p>
+<p>* **UI:** CLI (Terminal) のみ。</p>
+<p>* **The Body (描画エンジン): openFrameworks (C++) / Satin (Swift)**</p>
+<p>* **役割:** 音声信号解析(FFT)、シェーダーのコンパイル・実行、描画。</p>
+<p>* **UI:** GUIを持たない（または最小限の）フルスクリーン・レンダラー。</p>
+<h4>データフロー図</h4>
+<p>```mermaid</p>
+<p>[User] -> (Natural Language via CLI/Voice) -> [Brain: Python]</p>
+<p>⬇</p>
+<p>┌───────────────────────┬───────────────────┴──────────────────────┐</p>
+<p>⬇ (Code / Params)       ⬇ (Generative Texture)                     ⬇ (Control)</p>
+    </main>
+</body>
+</html>

@@ -4,14 +4,13 @@
 
         ## Root
 
-        - Name: `vibe-vj__implementation__Fabric`
-        - Role: `extracted-project`
-        - Path: `/Volumes/OWC Envoy Ultra/backup-not-duplicated/vibe-vj__implementation__Fabric`
+        - Name: `vibe-vj`
+        - Role: `repo`
+        - Path: `/Volumes/OWC Envoy Ultra/backup-not-duplicated/.repo-consolidation-staging-oflike-metal/vibe-vj`
 
         ## Immediate Children
 
-        - `.DS_Store`
-- `AGENTS.md`
+        - `AGENTS.md`
 - `ARCHITECTURE.md`
 - `Fabric/`
 - `Fabric Editor/`
@@ -25,6 +24,7 @@
 - `Samples/`
 - `Satin/`
 - `Syphon/`
+- `webpage/`
 - `website/`
 
         ## Submodules
